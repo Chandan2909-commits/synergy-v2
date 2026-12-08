@@ -1,0 +1,684 @@
+import { NextResponse } from 'next/server';
+import {
+  applyCanvasDimensionsToCss,
+  generateCssStyleVariations,
+  StyleVariation,
+} from '@/lib/carouselTemplates';
+
+export const dynamic = 'force-dynamic';
+
+type RewriteAction = 'text_only' | 'restyle_only' | 'both';
+type TonePreset = 'business' | 'harsh_truth' | 'motivational' | 'analytical';
+type LengthPreset = 'shorter' | 'standard' | 'longer';
+
+interface AiConfigPayload {
+  provider?: string;
+  model?: string;
+  apiKey?: string;
+  systemInstructions?: string;
+  globalKeys?: Record<string, string>;
+}
+
+interface SlideOutput {
+  title: string;
+  tag: string;
+  stat: string;
+  headline: string;
+  body: string;
+  footerText: string;
+  footerBadge: string;
+}
+
+// ----------------------------------------------------------------------------
+// MULTI-PROVIDER LLM CALLER (Gemini, OpenAI, Anthropic, Groq, OpenRouter)
+// ----------------------------------------------------------------------------
+async function callConfiguredLLM(
+  systemPrompt: string,
+  userPrompt: string,
+  aiConfig?: AiConfigPayload
+): Promise<{ text: string; providerLabel: string } | null> {
+  const globalKeys = aiConfig?.globalKeys || {};
+
+  const candidates: Array<{
+    provider: string;
+    apiKey: string;
+    model: string;
+  }> = [];
+
+  const pushCandidate = (provider: string, key?: string, model?: string) => {
+    const cleanKey = (key || '').trim();
+    if (!cleanKey) return;
+    const resolvedModel = model || '';
+    if (
+      candidates.some(
+        (c) => c.provider === provider && c.apiKey === cleanKey && c.model === resolvedModel
+      )
+    ) {
+      return;
+    }
+    candidates.push({
+      provider,
+      apiKey: cleanKey,
+      model: resolvedModel,
+    });
+  };
+
+  // 1. Prefer explicitly configured persona provider/key
+  if (aiConfig?.provider) {
+    const p = aiConfig.provider.toLowerCase();
+    const keyFromConfig =
+      aiConfig.apiKey ||
+      globalKeys[p] ||
+      (p === 'gemini'
+        ? process.env.GEMINI_API_KEY
+        : p === 'openai'
+        ? process.env.OPENAI_API_KEY
+        : p === 'anthropic'
+        ? process.env.ANTHROPIC_API_KEY
+        : p === 'groq'
+        ? process.env.GROQ_API_KEY
+        : p === 'openrouter'
+        ? process.env.OPENROUTER_API_KEY
+        : '');
+    // Upgrade legacy default gemini-1.5-flash to current fast flash models first
+    if (p === 'gemini' && aiConfig.model === 'gemini-1.5-flash') {
+      pushCandidate('gemini', keyFromConfig, 'gemini-2.5-flash');
+      pushCandidate('gemini', keyFromConfig, 'gemini-2.0-flash');
+    } else {
+      pushCandidate(p, keyFromConfig, aiConfig.model);
+    }
+  }
+
+  // 2. Try any available keys in globalKeys or process.env
+  const geminiKey = globalKeys.gemini || process.env.GEMINI_API_KEY;
+  pushCandidate('gemini', geminiKey, 'gemini-2.5-flash');
+  pushCandidate('gemini', geminiKey, 'gemini-2.0-flash');
+  pushCandidate('openai', globalKeys.openai || process.env.OPENAI_API_KEY, 'gpt-4o-mini');
+  pushCandidate('groq', globalKeys.groq || process.env.GROQ_API_KEY, 'llama-3.3-70b-versatile');
+  pushCandidate('anthropic', globalKeys.anthropic || process.env.ANTHROPIC_API_KEY, 'claude-3-5-sonnet-20241022');
+  pushCandidate('openrouter', globalKeys.openrouter || process.env.OPENROUTER_API_KEY, 'openai/gpt-4o-mini');
+
+  for (const cand of candidates) {
+    try {
+      if (cand.provider === 'gemini') {
+        const model = cand.model || 'gemini-2.0-flash';
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cand.apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              system_instruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+              generationConfig: {
+                temperature: 0.75,
+                maxOutputTokens: 3000,
+                responseMimeType: 'application/json',
+              },
+            }),
+          }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) return { text, providerLabel: `Gemini (${model})` };
+        }
+      }
+
+      if (cand.provider === 'openai' || cand.provider === 'groq' || cand.provider === 'openrouter') {
+        const endpoint =
+          cand.provider === 'groq'
+            ? 'https://api.groq.com/openai/v1/chat/completions'
+            : cand.provider === 'openrouter'
+            ? 'https://openrouter.ai/api/v1/chat/completions'
+            : 'https://api.openai.com/v1/chat/completions';
+        const model =
+          cand.model ||
+          (cand.provider === 'groq'
+            ? 'llama-3.3-70b-versatile'
+            : cand.provider === 'openrouter'
+            ? 'openai/gpt-4o-mini'
+            : 'gpt-4o-mini');
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cand.apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+            temperature: 0.75,
+            max_tokens: 3000,
+            response_format: cand.provider === 'openai' ? { type: 'json_object' } : undefined,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const text = data.choices?.[0]?.message?.content;
+          if (text) return { text, providerLabel: `${cand.provider.toUpperCase()} (${model})` };
+        }
+      }
+
+      if (cand.provider === 'anthropic') {
+        const model = cand.model || 'claude-3-5-sonnet-20241022';
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': cand.apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 3000,
+            system: systemPrompt,
+            messages: [{ role: 'user', content: userPrompt }],
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const text = data.content?.[0]?.text;
+          if (text) return { text, providerLabel: `Claude (${model})` };
+        }
+      }
+    } catch (err) {
+      console.warn(`[Carousel AI] Provider ${cand.provider} failed, trying next:`, err);
+    }
+  }
+
+  return null;
+}
+
+function extractJsonObject(raw: string): any {
+  const cleaned = raw
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error('Could not parse JSON from AI response');
+  }
+}
+
+// ----------------------------------------------------------------------------
+// SMART CONTENT-OBJECTIVE PARSER (When No External LLM Key Is Configured)
+// Properly extracts topics/pillars from the user's objective without dumping
+// the raw prompt into a hardcoded slogan.
+// ----------------------------------------------------------------------------
+function buildSmartFallbackSlides(
+  prompt: string,
+  slideCount: number,
+  tone: TonePreset = 'business',
+  length: LengthPreset = 'standard',
+  brandName: string = 'CrossTech'
+): SlideOutput[] {
+  const count = Math.max(1, Math.min(10, slideCount || 3));
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  const lines = prompt
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  // Break prompt into semantic sections (lines, or sentences/semicolons)
+  const segments =
+    lines.length >= 2
+      ? lines
+      : prompt
+          .split(/[.;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+  const toneTagPrefix: Record<TonePreset, string> = {
+    business: 'Playbook',
+    harsh_truth: 'Harsh Truth',
+    motivational: 'Mindset Shift',
+    analytical: 'Key Metric',
+  };
+
+  const applyToneToHeadline = (topic: string, idx: number): string => {
+    const clean = topic.charAt(0).toUpperCase() + topic.slice(1);
+    if (tone === 'harsh_truth') {
+      const prefixes = [
+        `Nobody Tells You This About ${clean}`,
+        `Why Most People Fail at ${clean}`,
+        `The Brutal Truth About ${clean}`,
+      ];
+      return prefixes[idx % prefixes.length];
+    }
+    if (tone === 'motivational') {
+      const prefixes = [
+        `Master ${clean} Before Everyone Else`,
+        `Your Edge Starts With ${clean}`,
+        `Compound Your Life Through ${clean}`,
+      ];
+      return prefixes[idx % prefixes.length];
+    }
+    if (tone === 'analytical') {
+      return `${clean}: The Core Drivers`;
+    }
+    return idx === 0
+      ? `Mastering ${clean}`
+      : idx === count - 1
+      ? `Executing ${clean} Daily`
+      : `Core Pillars of ${clean}`;
+  };
+
+  return Array.from({ length: count }, (_, idx) => {
+    const rawSeg = segments[idx % Math.max(1, segments.length)] || prompt;
+    const colonIdx = rawSeg.indexOf(':');
+    const topicTitle =
+      colonIdx > 0 && colonIdx < 48
+        ? rawSeg.slice(0, colonIdx).trim()
+        : rawSeg.split(/\s+/).slice(0, 4).join(' ');
+    const detailPart = colonIdx > 0 ? rawSeg.slice(colonIdx + 1).trim() : rawSeg;
+    const rawItems = detailPart
+      .split(/[,•|]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    let body = '';
+    if (length === 'shorter') {
+      const topTwo = rawItems.slice(0, 2).map((i) => i.charAt(0).toUpperCase() + i.slice(1));
+      body =
+        topTwo.length > 0
+          ? `Focus on ${topTwo.join(' & ')}. Execution beats theory.`
+          : detailPart.slice(0, 90);
+    } else if (length === 'longer') {
+      const bullets = (rawItems.length >= 2 ? rawItems : [detailPart])
+        .slice(0, 6)
+        .map((i, bIdx) => `${bIdx + 1}. ${i.charAt(0).toUpperCase() + i.slice(1)} — build repeatable daily standards.`);
+      body = bullets.join('\n');
+    } else {
+      body =
+        rawItems.length >= 2
+          ? rawItems
+              .slice(0, 4)
+              .map((i) => `• ${i.charAt(0).toUpperCase() + i.slice(1)}`)
+              .join('\n')
+          : detailPart.charAt(0).toUpperCase() + detailPart.slice(1);
+    }
+
+    const headline = applyToneToHeadline(topicTitle, idx);
+    const shortTopic = topicTitle
+      .split(/\s+/)
+      .slice(0, 3)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+
+    return {
+      title: shortTopic || `Slide ${idx + 1}`,
+      tag: `${toneTagPrefix[tone]} • ${pad(idx + 1)}`,
+      stat: tone === 'analytical' ? `${idx + 1}x` : '',
+      headline,
+      body,
+      footerText: brandName || shortTopic,
+      footerBadge: `${pad(idx + 1)} / ${pad(count)}`,
+    };
+  });
+}
+
+function buildSmartFallbackRewriteSlide(
+  prompt: string,
+  slideIndex: number,
+  totalSlides: number,
+  currentSlide: any,
+  tone: TonePreset,
+  length: LengthPreset,
+  instruction: string,
+  brandName: string
+): SlideOutput {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const seed = `${currentSlide?.headline || ''} ${currentSlide?.body || ''} ${instruction || ''} ${prompt || ''}`.trim();
+  const lines = prompt
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const seg = lines[slideIndex % Math.max(1, lines.length)] || currentSlide?.headline || prompt || seed;
+  const colonIdx = seg.indexOf(':');
+  const topic =
+    colonIdx > 0 && colonIdx < 48
+      ? seg.slice(0, colonIdx).trim()
+      : (currentSlide?.title || seg.split(/\s+/).slice(0, 4).join(' ')).trim();
+  const details = colonIdx > 0 ? seg.slice(colonIdx + 1).trim() : currentSlide?.body || seg;
+  const items = details
+    .replace(/[•\d.]+/g, ',')
+    .split(/[,\n]+/)
+    .map((s: string) => s.trim())
+    .filter(Boolean);
+
+  let headline = currentSlide?.headline || topic;
+  if (tone === 'harsh_truth') {
+    headline = `The Uncomfortable Truth About ${topic}`;
+  } else if (tone === 'motivational') {
+    headline = `Build Unstoppable Momentum in ${topic}`;
+  } else if (tone === 'analytical') {
+    headline = `${topic}: Leverage & Measurable Drivers`;
+  } else {
+    headline = `Strategic Framework for ${topic}`;
+  }
+
+  if (instruction.trim()) {
+    const focus = instruction.trim().split(/\s+/).slice(0, 6).join(' ');
+    headline = `${topic}: ${focus.charAt(0).toUpperCase() + focus.slice(1)}`;
+  }
+
+  let body = currentSlide?.body || details;
+  if (length === 'shorter') {
+    const concise = items.slice(0, 2).join(' and ');
+    body = concise ? `Prioritize ${concise}. Cut everything else.` : details.slice(0, 95);
+  } else if (length === 'longer') {
+    const expanded = (items.length >= 2 ? items : [details])
+      .slice(0, 5)
+      .map((it: string, i: number) => `${i + 1}. ${it.charAt(0).toUpperCase() + it.slice(1)} — execute consistently before scaling.`);
+    body = expanded.join('\n');
+  } else {
+    body =
+      items.length >= 2
+        ? items
+            .slice(0, 4)
+            .map((it: string) => `• ${it.charAt(0).toUpperCase() + it.slice(1)}`)
+            .join('\n')
+        : details;
+  }
+
+  const tagMap: Record<TonePreset, string> = {
+    business: 'Executive Playbook',
+    harsh_truth: 'Harsh Truth',
+    motivational: 'High Conviction',
+    analytical: 'Data & Leverage',
+  };
+
+  return {
+    title: currentSlide?.title || topic.split(/\s+/).slice(0, 3).join(' '),
+    tag: tagMap[tone],
+    stat: currentSlide?.stat || (tone === 'analytical' ? '3x' : ''),
+    headline,
+    body,
+    footerText: currentSlide?.footerText || brandName || 'Synergy',
+    footerBadge: currentSlide?.footerBadge || `${pad(slideIndex + 1)} / ${pad(totalSlides)}`,
+  };
+}
+
+// ----------------------------------------------------------------------------
+// API HANDLER
+// ----------------------------------------------------------------------------
+export async function POST(req: Request) {
+  try {
+    const payload = await req.json();
+    const {
+      mode = 'generate_carousel',
+      prompt = '',
+      slideCount = 3,
+      platforms = ['instagram', 'linkedin'],
+      brandKit = {},
+      tone = 'business',
+      length = 'standard',
+      slideIndex = 0,
+      totalSlides = 3,
+      currentSlide = {},
+      rewriteAction = 'text_only',
+      instruction = '',
+      lockDesign = false,
+      currentHtml = '',
+      canvasWidth = 360,
+      canvasHeight = 450,
+      aiConfig = {},
+    } = payload;
+
+    const brandName = brandKit?.brandName || 'CrossTech';
+    const brandVoice = Array.isArray(brandKit?.brandVoice) ? brandKit.brandVoice.join(', ') : 'Clear, authoritative';
+    const restrictions = Array.isArray(brandKit?.contentRestrictions) ? brandKit.contentRestrictions.join('; ') : '';
+    const personaNote = aiConfig?.systemInstructions ? `\nWriting Agent Voice Instructions: ${aiConfig.systemInstructions}` : '';
+
+    // ------------------------------------------------------------------------
+    // MODE 1: GENERATE FULL CAROUSEL (Variable Values Only — Never Touches HTML)
+    // ------------------------------------------------------------------------
+    if (mode === 'generate_carousel') {
+      const systemPrompt = `You are an elite B2B & creator carousel strategist and copywriter.
+Your task is to convert the user's Content Objective into a structured multi-slide carousel.
+CRITICAL RULES:
+1. Read and deeply synthesize the user's Content Objective. Do NOT paste the raw prompt verbatim into a headline.
+2. Break multi-topic prompts logically across slides (e.g., if the prompt lists 3 themes, dedicate slides to each theme cleanly).
+3. Keep headlines punchy (4 to 9 words max) so they never overflow a card.
+4. Keep body copy scannable (concise bullet points separated by \\n or 1-2 tight sentences).
+5. Keep footerText concise (2 to 4 words, e.g. brand or topic name).
+6. Brand Kit: Name="${brandName}", Voice="${brandVoice}"${restrictions ? `, Avoid="${restrictions}"` : ''}.${personaNote}
+7. Target Platforms: ${Array.isArray(platforms) ? platforms.join(', ') : 'instagram'}.
+8. Tone: ${tone}. Length: ${length}.
+9. Return ONLY valid JSON with exact structure:
+{
+  "slides": [
+    {
+      "title": "2-3 word tab title",
+      "tag": "2-3 word uppercase pill tag",
+      "stat": "optional short stat like +312% or 10x, or empty string",
+      "headline": "Punchy 4-9 word headline",
+      "body": "Concise slide body copy",
+      "footerText": "Short footer text",
+      "footerBadge": "01 / 03"
+    }
+  ]
+}`;
+
+      const userPrompt = `Content Objective:\n"""\n${prompt}\n"""\n\nGenerate exactly ${slideCount} slides.`;
+
+      const llmRes = await callConfiguredLLM(systemPrompt, userPrompt, aiConfig);
+      if (llmRes) {
+        try {
+          const parsed = extractJsonObject(llmRes.text);
+          if (Array.isArray(parsed?.slides) && parsed.slides.length > 0) {
+            const pad = (n: number) => String(n).padStart(2, '0');
+            const normalized: SlideOutput[] = parsed.slides
+              .slice(0, slideCount)
+              .map((s: any, idx: number) => ({
+                title: String(s.title || `Slide ${idx + 1}`),
+                tag: String(s.tag || `Slide ${pad(idx + 1)}`),
+                stat: String(s.stat || ''),
+                headline: String(s.headline || ''),
+                body: String(s.body || ''),
+                footerText: String(s.footerText || brandName),
+                footerBadge: String(s.footerBadge || `${pad(idx + 1)} / ${pad(slideCount)}`),
+              }));
+
+            return NextResponse.json({
+              success: true,
+              slides: normalized,
+              source: 'llm',
+              provider: llmRes.providerLabel,
+            });
+          }
+        } catch (parseErr) {
+          console.warn('[Carousel AI] JSON parse failed, falling back:', parseErr);
+        }
+      }
+
+      // Smart offline structured fallback
+      const fallbackSlides = buildSmartFallbackSlides(
+        prompt,
+        slideCount,
+        tone as TonePreset,
+        length as LengthPreset,
+        brandName
+      );
+
+      return NextResponse.json({
+        success: true,
+        slides: fallbackSlides,
+        source: 'smart-fallback',
+        provider: 'Synergy Structured Engine (Add an AI key in Settings for full LLM generation)',
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODE 2: REWRITE / RESTYLE SINGLE SLIDE WITH AI
+    // ------------------------------------------------------------------------
+    if (mode === 'rewrite_slide') {
+      const effectiveAction: RewriteAction = lockDesign
+        ? 'text_only'
+        : (rewriteAction as RewriteAction);
+
+      let updatedSlide: SlideOutput | null = null;
+      let variations: StyleVariation[] = [];
+      let providerUsed = 'Synergy Structured Engine';
+      let source: 'llm' | 'smart-fallback' = 'smart-fallback';
+
+      // A. Rewrite text fields if requested
+      if (effectiveAction === 'text_only' || effectiveAction === 'both') {
+        const textSystemPrompt = `You rewrite a single social carousel slide into structured JSON fields.
+CRITICAL RULES:
+1. Respect Tone="${tone}" (harsh_truth = blunt, contrarian, zero-fluff; motivational = inspiring, energetic; business = executive, sharp; analytical = data/systems-focused).
+2. Respect Length="${length}" (shorter = ultra-punchy <= 15 words body; standard = 20-35 words; longer = 40-60 words with clear bullets).
+3. Never echo the raw objective verbatim. Craft a clean 4-9 word headline.
+4. Return ONLY valid JSON:
+{
+  "slide": {
+    "title": "short tab title",
+    "tag": "2-3 word pill tag",
+    "stat": "optional short stat or empty string",
+    "headline": "Punchy headline",
+    "body": "Rewritten body copy",
+    "footerText": "2-4 word footer",
+    "footerBadge": "01 / 03"
+  }
+}`;
+
+        const textUserPrompt = `Overall Content Objective: "${prompt}"
+Slide ${slideIndex + 1} of ${totalSlides}.
+Current Slide Fields:
+- Tag: ${currentSlide.tag || ''}
+- Stat: ${currentSlide.stat || ''}
+- Headline: ${currentSlide.headline || ''}
+- Body: ${currentSlide.body || ''}
+- Footer Left: ${currentSlide.footerText || ''}
+- Footer Right: ${currentSlide.footerBadge || ''}
+${instruction ? `Extra User Instruction: "${instruction}"` : ''}
+Tone: ${tone}, Length: ${length}. Rewrite now.`;
+
+        const llmTextRes = await callConfiguredLLM(textSystemPrompt, textUserPrompt, aiConfig);
+        if (llmTextRes) {
+          try {
+            const parsed = extractJsonObject(llmTextRes.text);
+            const s = parsed?.slide || parsed;
+            if (s?.headline) {
+              updatedSlide = {
+                title: String(s.title || currentSlide.title || `Slide ${slideIndex + 1}`),
+                tag: String(s.tag || currentSlide.tag || ''),
+                stat: s.stat !== undefined ? String(s.stat) : String(currentSlide.stat || ''),
+                headline: String(s.headline),
+                body: String(s.body || currentSlide.body || ''),
+                footerText: String(s.footerText || currentSlide.footerText || brandName),
+                footerBadge: String(s.footerBadge || currentSlide.footerBadge || ''),
+              };
+              providerUsed = llmTextRes.providerLabel;
+              source = 'llm';
+            }
+          } catch {}
+        }
+
+        if (!updatedSlide) {
+          updatedSlide = buildSmartFallbackRewriteSlide(
+            prompt,
+            slideIndex,
+            totalSlides,
+            currentSlide,
+            tone as TonePreset,
+            length as LengthPreset,
+            instruction,
+            brandName
+          );
+        }
+      }
+
+      // B. Restyle CSS ONLY (when Design Lock is OFF and restyle requested)
+      if (!lockDesign && (effectiveAction === 'restyle_only' || effectiveAction === 'both')) {
+        const styleMatch = String(currentHtml).match(/<style[^>]*>([\s\S]*?)<\/style>/i);
+        const currentCss = styleMatch ? styleMatch[1].trim() : '';
+
+        const cssSystemPrompt = `You are a visual CSS art director.
+Create 3 distinct CSS restyle variations for a social carousel slide.
+STRICT RULES:
+1. Change ONLY CSS (colors, gradients, fonts, spacing, borders, shadows).
+2. Preserve ALL existing class selectors (such as .carousel-slide, .tag, .stat-huge, .headline, .body, .slide-footer, .badge-number, .author-row, .author-avatar, .author-name, .author-handle).
+3. Keep .carousel-slide width: ${canvasWidth}px and height: ${canvasHeight}px exact.
+4. Do NOT output HTML tags (<div, <h1, <style>, etc.) inside the CSS strings.
+5. Return ONLY valid JSON:
+{
+  "variations": [
+    {
+      "id": "v1",
+      "name": "Short Style Name",
+      "description": "1-sentence visual description",
+      "previewSwatches": ["#bghex", "#accenthex", "#texthex"],
+      "css": ".carousel-slide { ... } ..."
+    }
+  ]
+}`;
+
+        const cssUserPrompt = `Tone: ${tone}. Canvas: ${canvasWidth}x${canvasHeight}px.
+Current CSS:\n\`\`\`css\n${currentCss}\n\`\`\`
+${instruction ? `Design preference: "${instruction}"` : ''}
+Generate 3 distinct, high-contrast CSS variations.`;
+
+        const llmCssRes = await callConfiguredLLM(cssSystemPrompt, cssUserPrompt, aiConfig);
+        if (llmCssRes) {
+          try {
+            const parsed = extractJsonObject(llmCssRes.text);
+            if (Array.isArray(parsed?.variations) && parsed.variations.length > 0) {
+              variations = parsed.variations
+                .slice(0, 3)
+                .filter((v: any) => typeof v.css === 'string' && !/<[a-z][\s\S]*>/i.test(v.css))
+                .map((v: any, i: number) => ({
+                  id: String(v.id || `ai-var-${i + 1}`),
+                  name: String(v.name || `AI Variation ${i + 1}`),
+                  description: String(v.description || 'AI-styled CSS theme'),
+                  css: applyCanvasDimensionsToCss(String(v.css), canvasWidth, canvasHeight),
+                  previewSwatches: Array.isArray(v.previewSwatches)
+                    ? v.previewSwatches.slice(0, 3)
+                    : ['#111827', '#60a5fa', '#ffffff'],
+                }));
+              providerUsed = llmCssRes.providerLabel;
+              source = 'llm';
+            }
+          } catch {}
+        }
+
+        // Guarantee 3 variations via curated CSS restyler if LLM didn't supply 3
+        if (variations.length < 2) {
+          variations = generateCssStyleVariations(currentHtml, tone, canvasWidth, canvasHeight);
+        }
+      }
+
+      return NextResponse.json({
+        success: true,
+        lockEnforced: lockDesign,
+        rewriteAction: effectiveAction,
+        slide: updatedSlide,
+        variations,
+        source,
+        provider: providerUsed,
+      });
+    }
+
+    return NextResponse.json({ success: false, error: 'Invalid mode' }, { status: 400 });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Carousel AI request failed' },
+      { status: 500 }
+    );
+  }
+}

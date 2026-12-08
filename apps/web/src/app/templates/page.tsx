@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Palette,
@@ -20,40 +20,77 @@ import {
   Code2,
   X,
   Search,
-  Filter,
   ArrowRight,
-  Sliders,
   CheckCircle2,
-  Smartphone,
   RotateCcw,
+  Lock,
+  Unlock,
+  History,
+  BookmarkPlus,
+  UserCircle2,
+  Upload,
+  Maximize2,
+  Wand2,
+  Pencil,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { InstagramAutomationModal } from '@/components/instagram/InstagramAutomationModal';
+import { ScaledSlidePreview, ScaledImagePreview } from '@/components/templates/ScaledSlidePreview';
+import { CreateTemplateModal } from '@/components/templates/CreateTemplateModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { SocialPlatform } from '@synergy/types';
 import {
+  CANVAS_PRESETS,
+  CanvasAspectKey,
+  DEFAULT_AUTHOR_PROFILE,
   INHOUSE_TEMPLATES,
   InhouseTemplate,
   InhouseTemplateSlide,
-  generateTemplateSlideHtml,
+  StyleVariation,
+  TEMPLATE_VARIABLES,
+  TemplateAuthorProfile,
+  TemplateVersionSnapshot,
+  applyCanvasDimensionsToHtml,
+  buildPlaceholderTemplateHtml,
+  combineHtmlAndCss,
+  compileTemplateWithVariables,
   extractSlideDimensions,
+  generateFullCarouselCopyFromAi,
+  generateTemplateSlideHtml,
   isValidPngDataUrl,
   renderSlideViaIframe,
-  cleanSubjectFromPrompt,
-  generateAiSlideCopy,
-  generateFullCarouselCopyFromAi,
+  scopeSlideHtml,
+  splitHtmlAndCss,
 } from '@/lib/carouselTemplates';
 
 type CategoryFilter = 'All' | InhouseTemplate['category'];
+type RewriteAction = 'text_only' | 'restyle_only' | 'both';
+type TonePreset = 'business' | 'harsh_truth' | 'motivational' | 'analytical';
+type LengthPreset = 'shorter' | 'standard' | 'longer';
 
 export default function TemplatesPage() {
   const { getCurrentBusiness, setTopbarLoading } = useWorkspaceStore();
   const business = getCurrentBusiness();
+  const bizId = business?.id || 'biz-crosstech';
 
-  // Template Catalog State
+  // Custom Templates persisted in localStorage
+  const [customTemplates, setCustomTemplates] = useState<Record<string, InhouseTemplate>>({});
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('executiveDark');
+
+  // Create / Edit / Save-As Template Modal
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [templateModalMode, setTemplateModalMode] = useState<'create' | 'save_as' | 'edit'>('create');
+  const [templateModalInitial, setTemplateModalInitial] = useState<
+    (Partial<InhouseTemplate> & { initialHtml?: string }) | undefined
+  >(undefined);
+
+  // Author Profile Variables ({{avatar}}, {{name}}, {{handle}})
+  const [authorProfile, setAuthorProfile] = useState<TemplateAuthorProfile>(DEFAULT_AUTHOR_PROFILE);
+  const [showAuthorHeader, setShowAuthorHeader] = useState<boolean>(false);
+  const [isAuthorPanelOpen, setIsAuthorPanelOpen] = useState(false);
+  const rawHtmlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Active Template Customization State
   const initialTemplate = INHOUSE_TEMPLATES.executiveDark;
@@ -67,22 +104,43 @@ export default function TemplatesPage() {
   const [isRawHtmlMode, setIsRawHtmlMode] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'preview' | 'compiled'>('preview');
 
+  // Canvas Dimensions & Design Lock
+  const [canvasPreset, setCanvasPreset] = useState<CanvasAspectKey>('4:5');
+  const [canvasWidth, setCanvasWidth] = useState<number>(360);
+  const [canvasHeight, setCanvasHeight] = useState<number>(450);
+  const [isDesignLocked, setIsDesignLocked] = useState<boolean>(true);
+
+  // Version History (Undo support)
+  const [versionHistory, setVersionHistory] = useState<TemplateVersionSnapshot[]>([]);
+  const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+
   // Compilation & Rasterization State
   const [compiledImages, setCompiledImages] = useState<string[]>([]);
   const [activeCompiledIdx, setActiveCompiledIdx] = useState<number>(0);
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
-  const [compileProgress, setCompileProgress] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // AI Content Generator State (Template Editing Mode)
+  // AI Content Objective State
   const [aiPrompt, setAiPrompt] = useState<string>(
-    'generate a brand content using employeeos'
+    'Business fundamentals: sales, pricing, positioning, cash flow, leverage, systems.\nMoney: earning, saving, investing early, income vs. wealth.\nDecisions and mindset: discipline, patience, resilience, harsh truths.'
   );
+  const [aiTone, setAiTone] = useState<TonePreset>('business');
+  const [aiLength, setAiLength] = useState<LengthPreset>('standard');
   const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
     'instagram',
     'linkedin',
   ]);
   const [isGeneratingAi, setIsGeneratingAi] = useState<boolean>(false);
+  const [aiEngineStatus, setAiEngineStatus] = useState<string | null>(null);
+
+  // Rewrite Slide with AI Options Panel & Style Variations Picker
+  const [isRewritePanelOpen, setIsRewritePanelOpen] = useState<boolean>(false);
+  const [rewriteAction, setRewriteAction] = useState<RewriteAction>('text_only');
+  const [rewriteTone, setRewriteTone] = useState<TonePreset>('business');
+  const [rewriteLength, setRewriteLength] = useState<LengthPreset>('standard');
+  const [rewriteInstruction, setRewriteInstruction] = useState<string>('');
+  const [styleVariations, setStyleVariations] = useState<StyleVariation[]>([]);
+  const [applyStyleToAllSlides, setApplyStyleToAllSlides] = useState<boolean>(true);
 
   // Publishing / Scheduling Modal State
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
@@ -92,17 +150,183 @@ export default function TemplatesPage() {
     'instagram',
     'linkedin',
   ]);
-  const [publishDate, setPublishDate] = useState('2026-11-05T14:00');
+  const [publishDate, setPublishDate] = useState('');
+  useEffect(() => {
+    const dt = new Date(Date.now() + 60 * 60 * 1000);
+    const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+    setPublishDate(localIso);
+  }, []);
   const [isScheduling, setIsScheduling] = useState(false);
   const [publishSuccessMsg, setPublishSuccessMsg] = useState<string | null>(null);
 
-  const currentTemplate = INHOUSE_TEMPLATES[selectedTemplateId] || INHOUSE_TEMPLATES.executiveDark;
+  // AI Caption Refinement State
+  const [isRefiningCaption, setIsRefiningCaption] = useState(false);
+  const [previousPublishCaption, setPreviousPublishCaption] = useState<string | null>(null);
+  const [captionAgentBadge, setCaptionAgentBadge] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string, duration = 3500) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), duration);
+  }, []);
+
+  // Load persisted custom templates & author profile from localStorage
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const savedCustom = localStorage.getItem(`synergy_custom_templates_${bizId}`);
+      if (savedCustom) {
+        const parsed = JSON.parse(savedCustom);
+        if (parsed && typeof parsed === 'object') {
+          setCustomTemplates(parsed);
+        }
+      }
+    } catch {}
+
+    try {
+      const savedAuthor = localStorage.getItem(`synergy_author_profile_${bizId}`);
+      if (savedAuthor) {
+        setAuthorProfile({ ...DEFAULT_AUTHOR_PROFILE, ...JSON.parse(savedAuthor) });
+      } else {
+        // Initialize defaults from Brand Kit if available
+        const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
+        if (savedBrand) {
+          const bk = JSON.parse(savedBrand);
+          const brandName = bk.brandName || business?.name || 'CrossTech';
+          setAuthorProfile({
+            avatar: bk.iconUrl || bk.logoUrl || '',
+            name: brandName,
+            handle: `@${brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
+          });
+        }
+      }
+    } catch {}
+  }, [bizId, business?.name]);
+
+  const persistAuthorProfile = (next: TemplateAuthorProfile) => {
+    setAuthorProfile(next);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`synergy_author_profile_${bizId}`, JSON.stringify(next));
+    }
+  };
+
+  const persistCustomTemplates = (nextMap: Record<string, InhouseTemplate>) => {
+    setCustomTemplates(nextMap);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`synergy_custom_templates_${bizId}`, JSON.stringify(nextMap));
+    }
+  };
+
+  const allTemplatesMap: Record<string, InhouseTemplate> = {
+    ...customTemplates,
+    ...INHOUSE_TEMPLATES,
+  };
+  const currentTemplate = allTemplatesMap[selectedTemplateId] || INHOUSE_TEMPLATES.executiveDark;
   const currentSlide = templateSlides[activeSlideIdx] || templateSlides[0];
 
+  // Helper: get the active placeholder HTML+CSS for a slide (never hardcoded copy!)
+  const getPlaceholderCodeForSlide = useCallback(
+    (slide: InhouseTemplateSlide): string => {
+      if (slide.customHtml && slide.customHtml.trim()) {
+        return slide.customHtml;
+      }
+      if (currentTemplate.htmlTemplate && currentTemplate.htmlTemplate.trim()) {
+        return currentTemplate.htmlTemplate;
+      }
+      return buildPlaceholderTemplateHtml(
+        currentTemplate.themeStyle,
+        templateAccentColor,
+        canvasWidth,
+        canvasHeight,
+        showAuthorHeader
+      );
+    },
+    [currentTemplate, templateAccentColor, canvasWidth, canvasHeight, showAuthorHeader]
+  );
+
+  // Helper: render final HTML for a slide with all {{variables}} substituted
+  const renderCompiledSlideHtml = useCallback(
+    (slide: InhouseTemplateSlide): string => {
+      const raw = getPlaceholderCodeForSlide(slide);
+      const sizedRaw = applyCanvasDimensionsToHtml(raw, canvasWidth, canvasHeight);
+      return generateTemplateSlideHtml(slide, currentTemplate.themeStyle, templateAccentColor, {
+        templateHtml: sizedRaw,
+        authorProfile,
+        width: canvasWidth,
+        height: canvasHeight,
+        includeAuthorHeader: showAuthorHeader,
+      });
+    },
+    [getPlaceholderCodeForSlide, canvasWidth, canvasHeight, currentTemplate, templateAccentColor, authorProfile, showAuthorHeader]
+  );
+
+  // Helper: push snapshot to Version History
+  const pushVersionSnapshot = useCallback(
+    (label: string) => {
+      const snap: TemplateVersionSnapshot = {
+        id: `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        label,
+        slides: templateSlides.map((s) => ({ ...s })),
+        templateHtml: currentTemplate.htmlTemplate,
+        accentColor: templateAccentColor,
+        canvasPreset,
+        canvasWidth,
+        canvasHeight,
+      };
+      setVersionHistory((prev) => [snap, ...prev].slice(0, 20));
+    },
+    [templateSlides, currentTemplate.htmlTemplate, templateAccentColor, canvasPreset, canvasWidth, canvasHeight]
+  );
+
+  const handleRestoreSnapshot = (snap: TemplateVersionSnapshot) => {
+    setTemplateSlides(snap.slides.map((s) => ({ ...s })));
+    setTemplateAccentColor(snap.accentColor);
+    setCanvasPreset(snap.canvasPreset);
+    setCanvasWidth(snap.canvasWidth);
+    setCanvasHeight(snap.canvasHeight);
+    setCompiledImages([]);
+    setStyleVariations([]);
+    setIsHistoryOpen(false);
+    showToast(`↩️ Restored snapshot: "${snap.label}" (${snap.timestamp})`);
+  };
+
+  // Helper: Read AI credentials & Brand Kit from localStorage
+  const readLocalAiPayload = useCallback(() => {
+    if (typeof window === 'undefined') return { brandKit: {}, aiConfig: {} };
+    let brandKit: any = { brandName: business?.name || 'CrossTech' };
+    let aiConfig: any = {};
+
+    try {
+      const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
+      if (savedBrand) brandKit = JSON.parse(savedBrand);
+    } catch {}
+
+    try {
+      const savedGlobal = localStorage.getItem('synergy_global_ai_keys');
+      const globalKeys = savedGlobal ? JSON.parse(savedGlobal) : {};
+      const savedPersonas = localStorage.getItem(`synergy_personas_${bizId}`);
+      const personas = savedPersonas ? JSON.parse(savedPersonas) : [];
+      const writer = Array.isArray(personas)
+        ? personas.find((p: any) => p.role === 'content_writer')
+        : null;
+
+      aiConfig = {
+        provider: writer?.provider || 'gemini',
+        model: writer?.model,
+        apiKey: writer?.apiKey || '',
+        systemInstructions: writer?.systemInstructions || '',
+        globalKeys,
+      };
+    } catch {}
+
+    return { brandKit, aiConfig };
+  }, [bizId, business?.name]);
+
   // Filter templates list based on category & search
-  const filteredTemplates = Object.values(INHOUSE_TEMPLATES).filter((tpl) => {
-    const matchesCategory =
-      selectedCategory === 'All' || tpl.category === selectedCategory;
+  const filteredTemplates = Object.values(allTemplatesMap).filter((tpl) => {
+    const matchesCategory = selectedCategory === 'All' || tpl.category === selectedCategory;
     const matchesQuery =
       searchQuery.trim() === '' ||
       tpl.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -111,24 +335,127 @@ export default function TemplatesPage() {
     return matchesCategory && matchesQuery;
   });
 
-  // Switch Active Template
+  // Switch Active Template (loads saved HTML/CSS & dimensions if custom)
   const handleSelectTemplate = (tplId: string) => {
-    const tpl = INHOUSE_TEMPLATES[tplId];
+    const tpl = allTemplatesMap[tplId];
     if (!tpl) return;
     setSelectedTemplateId(tplId);
     setTemplateAccentColor(tpl.accentColors[0]);
-    setTemplateSlides(tpl.slides.map((s) => ({ ...s })));
+    setTemplateSlides(
+      tpl.slides.map((s) => ({
+        ...s,
+        customHtml: s.customHtml || tpl.htmlTemplate,
+      }))
+    );
+    const preset = tpl.canvasPreset || '4:5';
+    const w = tpl.canvasWidth || (preset !== 'custom' ? CANVAS_PRESETS[preset].width : 360);
+    const h = tpl.canvasHeight || (preset !== 'custom' ? CANVAS_PRESETS[preset].height : 450);
+    setCanvasPreset(preset);
+    setCanvasWidth(w);
+    setCanvasHeight(h);
+    setShowAuthorHeader(tpl.showAuthorHeader ?? false);
     setActiveSlideIdx(0);
     setCompiledImages([]);
+    setStyleVariations([]);
     setActiveTab('preview');
     setIsRawHtmlMode(false);
-    setToastMessage(`Loaded template: ${tpl.name}`);
-    setTimeout(() => setToastMessage(null), 3000);
+    showToast(`Loaded template: ${tpl.name}`);
 
-    // Smoothly scroll down to editor
     const editorElem = document.getElementById('template-editor-section');
     if (editorElem) {
       editorElem.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  // Save / Update Custom Template from Modal
+  const handleSaveCustomTemplate = (saved: InhouseTemplate) => {
+    const nextMap = { ...customTemplates, [saved.id]: saved };
+    persistCustomTemplates(nextMap);
+    setSelectedTemplateId(saved.id);
+    setTemplateAccentColor(saved.accentColors[0]);
+    setTemplateSlides(saved.slides.map((s) => ({ ...s, customHtml: saved.htmlTemplate })));
+    const preset = saved.canvasPreset || '4:5';
+    setCanvasPreset(preset);
+    setCanvasWidth(saved.canvasWidth || 360);
+    setCanvasHeight(saved.canvasHeight || 450);
+    setShowAuthorHeader(saved.showAuthorHeader ?? true);
+    setActiveSlideIdx(0);
+    setCompiledImages([]);
+    setStyleVariations([]);
+    showToast(`✅ Saved custom template "${saved.name}"!`);
+  };
+
+  // Quick "Save as My Template" from current editor state
+  const handleOpenSaveAsModal = () => {
+    const currentRaw = applyCanvasDimensionsToHtml(
+      getPlaceholderCodeForSlide(currentSlide),
+      canvasWidth,
+      canvasHeight
+    );
+    setTemplateModalMode('save_as');
+    setTemplateModalInitial({
+      ...currentTemplate,
+      accentColors: [templateAccentColor, ...currentTemplate.accentColors.filter((c) => c !== templateAccentColor)],
+      canvasPreset,
+      canvasWidth,
+      canvasHeight,
+      showAuthorHeader,
+      slides: templateSlides.map((s) => ({ ...s, customHtml: currentRaw })),
+      initialHtml: currentRaw,
+    });
+    setTemplateModalOpen(true);
+  };
+
+  // Update existing custom template in place
+  const handleUpdateCurrentCustomTemplate = () => {
+    if (!currentTemplate.isCustom) return;
+    const currentRaw = applyCanvasDimensionsToHtml(
+      getPlaceholderCodeForSlide(currentSlide),
+      canvasWidth,
+      canvasHeight
+    );
+    const updated: InhouseTemplate = {
+      ...currentTemplate,
+      accentColors: [templateAccentColor, ...currentTemplate.accentColors.filter((c) => c !== templateAccentColor)],
+      canvasPreset,
+      canvasWidth,
+      canvasHeight,
+      htmlTemplate: currentRaw,
+      slides: templateSlides.map((s) => ({ ...s, customHtml: s.customHtml || currentRaw })),
+      updatedAt: new Date().toISOString(),
+    };
+    persistCustomTemplates({ ...customTemplates, [updated.id]: updated });
+    showToast(`💾 Updated saved template "${updated.name}"!`);
+  };
+
+  const handleDeleteCustomTemplate = (tplId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const tpl = customTemplates[tplId];
+    if (!tpl) return;
+    const next = { ...customTemplates };
+    delete next[tplId];
+    persistCustomTemplates(next);
+    if (selectedTemplateId === tplId) {
+      handleSelectTemplate('executiveDark');
+    }
+    showToast(`Deleted custom template "${tpl.name}".`);
+  };
+
+  // Change Canvas Size in Editor
+  const handleChangeCanvasPreset = (key: CanvasAspectKey) => {
+    pushVersionSnapshot(`Before Canvas Resize (${key})`);
+    setCanvasPreset(key);
+    if (key !== 'custom') {
+      const p = CANVAS_PRESETS[key];
+      setCanvasWidth(p.width);
+      setCanvasHeight(p.height);
+      setTemplateSlides((prev) =>
+        prev.map((s) =>
+          s.customHtml ? { ...s, customHtml: applyCanvasDimensionsToHtml(s.customHtml, p.width, p.height) } : s
+        )
+      );
+      setCompiledImages([]);
+      showToast(`Canvas resized to ${p.shortLabel} (${p.width}×${p.height})`);
     }
   };
 
@@ -142,24 +469,53 @@ export default function TemplatesPage() {
     }
   };
 
-  // Add Slide
+  // Reset Raw HTML back to Template Placeholder Structure (NEVER hardcoded copy!)
+  const handleResetToPlaceholderStructure = () => {
+    pushVersionSnapshot('Before Reset HTML Structure');
+    const placeholderHtml = currentTemplate.isCustom && currentTemplate.htmlTemplate
+      ? applyCanvasDimensionsToHtml(currentTemplate.htmlTemplate, canvasWidth, canvasHeight)
+      : buildPlaceholderTemplateHtml(
+          currentTemplate.themeStyle,
+          templateAccentColor,
+          canvasWidth,
+          canvasHeight,
+          showAuthorHeader
+        );
+
+    handleUpdateField('customHtml', placeholderHtml);
+    showToast('Reset slide HTML to clean {{placeholder}} template structure.');
+  };
+
+  // Apply active slide's HTML/CSS template to all slides
+  const handleApplyHtmlToAllSlides = () => {
+    pushVersionSnapshot('Before Apply HTML to All Slides');
+    const activeRaw = getPlaceholderCodeForSlide(currentSlide);
+    setTemplateSlides((prev) => prev.map((s) => ({ ...s, customHtml: activeRaw })));
+    setCompiledImages([]);
+    showToast('Applied this HTML & CSS structure to all slides.');
+  };
+
+  // Add Slide (inherits active slide's customHtml/template structure!)
   const handleAddSlide = () => {
     if (templateSlides.length >= 10) return;
     const nextNum = templateSlides.length + 1;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const templateCode = getPlaceholderCodeForSlide(currentSlide);
     const newSlide: InhouseTemplateSlide = {
       id: `slide-${Date.now()}`,
       title: `Slide ${nextNum}`,
-      tag: 'Strategic Takeaway',
+      tag: 'Key Insight',
+      stat: '',
       headline: 'Actionable Framework or Insight',
-      body: 'Document the specific implementation methodology or quantitative outcome here. Clear, punchy typography boosts dwell time.',
-      footerText: 'Synergy Framework',
-      footerBadge: `0${nextNum} / 0${nextNum}`,
+      body: 'Document the specific implementation methodology or outcome here.',
+      footerText: authorProfile.name || 'Synergy Framework',
+      footerBadge: `${pad(nextNum)} / ${pad(nextNum)}`,
+      customHtml: templateCode,
     };
     setTemplateSlides([...templateSlides, newSlide]);
     setActiveSlideIdx(templateSlides.length);
     setCompiledImages([]);
-    setToastMessage(`Added Slide ${nextNum}!`);
-    setTimeout(() => setToastMessage(null), 2500);
+    showToast(`Added Slide ${nextNum}!`);
   };
 
   // Duplicate Slide
@@ -177,8 +533,7 @@ export default function TemplatesPage() {
     setTemplateSlides(updated);
     setActiveSlideIdx(idx + 1);
     setCompiledImages([]);
-    setToastMessage(`📑 Duplicated Slide ${idx + 1}!`);
-    setTimeout(() => setToastMessage(null), 2500);
+    showToast(`Duplicated Slide ${idx + 1}!`);
   };
 
   // Delete Slide
@@ -188,102 +543,233 @@ export default function TemplatesPage() {
     setTemplateSlides(filtered);
     setActiveSlideIdx(Math.max(0, idx - 1));
     setCompiledImages([]);
-    setToastMessage(`Slide deleted.`);
-    setTimeout(() => setToastMessage(null), 2500);
+    showToast('Slide deleted.');
   };
 
-  // Platform selection toggle
   const togglePlatform = (p: SocialPlatform) => {
     setSelectedPlatforms((prev) =>
       prev.includes(p) ? prev.filter((item) => item !== p) : [...prev, p]
     );
   };
 
-  // Generate All Slides with AI (Preserves template theme/styling, modifies only slide content)
-  const handleGenerateAiContent = () => {
-    const trimmed = aiPrompt.trim() || 'generate a brand content using employeeos';
+  // --------------------------------------------------------------------------
+  // GENERATE / REGENERATE ALL SLIDES WITH REAL AI
+  // Strictly updates ONLY variable values — NEVER replaces saved HTML/CSS!
+  // --------------------------------------------------------------------------
+  const handleGenerateAiContent = async () => {
+    const trimmed = aiPrompt.trim();
+    if (!trimmed) return;
+
+    pushVersionSnapshot('Before AI Carousel Generation');
     setIsGeneratingAi(true);
     setTopbarLoading(true);
+    setStyleVariations([]);
 
-    setTimeout(() => {
-      try {
-        const newSlides = generateFullCarouselCopyFromAi(
-          trimmed,
-          selectedTemplateId,
-          templateSlides.length || 3,
-          templateSlides
+    try {
+      const { brandKit, aiConfig } = readLocalAiPayload();
+      const res = await fetch('/api/ai/carousel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'generate_carousel',
+          prompt: trimmed,
+          slideCount: templateSlides.length || 3,
+          platforms: selectedPlatforms,
+          brandKit,
+          tone: aiTone,
+          length: aiLength,
+          aiConfig,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && Array.isArray(data.slides) && data.slides.length > 0) {
+        // CRITICAL: Map ONLY variable fields onto existing slides; preserve customHtml & design 100%!
+        const mergedSlides: InhouseTemplateSlide[] = data.slides.map(
+          (gen: any, idx: number) => {
+            const existing = templateSlides[idx];
+            const preservedHtml = existing
+              ? existing.customHtml
+              : templateSlides[0]?.customHtml || currentTemplate.htmlTemplate || undefined;
+            return {
+              id: existing?.id || `slide-${Date.now()}-${idx}`,
+              title: gen.title || `Slide ${idx + 1}`,
+              tag: gen.tag ?? '',
+              stat: gen.stat ?? '',
+              headline: gen.headline ?? '',
+              body: gen.body ?? '',
+              footerText: gen.footerText ?? '',
+              footerBadge: gen.footerBadge ?? `0${idx + 1} / 0${data.slides.length}`,
+              customHtml: preservedHtml,
+            };
+          }
         );
 
-        setTemplateSlides(newSlides);
+        setTemplateSlides(mergedSlides);
         setActiveSlideIdx(0);
-        setCompiledImages([]); // Reset compiled images to preview updated copy
-        setIsRawHtmlMode(false);
-
-        const subject = cleanSubjectFromPrompt(trimmed);
-        setToastMessage(
-          `✨ AI generated ${newSlides.length} slides for "${subject}"! Template styling completely preserved.`
+        setCompiledImages([]);
+        setAiEngineStatus(data.provider || 'AI Engine');
+        showToast(
+          `✨ Generated ${mergedSlides.length} slides via ${data.provider || 'AI'}! Saved HTML & CSS preserved.`
         );
-        setTimeout(() => setToastMessage(null), 3500);
-      } catch (err: any) {
-        console.error('AI generation error:', err);
-        setToastMessage(`Updated slide copy for "${trimmed}".`);
-        setTimeout(() => setToastMessage(null), 3000);
-      } finally {
-        setIsGeneratingAi(false);
-        setTopbarLoading(false);
+      } else {
+        throw new Error(data.error || 'AI generation failed');
       }
-    }, 900);
+    } catch (err: any) {
+      console.error('AI generation error:', err);
+      // Structured fallback preserving customHtml
+      const fallback = generateFullCarouselCopyFromAi(
+        trimmed,
+        selectedTemplateId,
+        templateSlides.length || 3,
+        templateSlides
+      );
+      setTemplateSlides(fallback);
+      setCompiledImages([]);
+      showToast('Updated slide variables from your objective (saved HTML preserved).');
+    } finally {
+      setIsGeneratingAi(false);
+      setTopbarLoading(false);
+    }
   };
 
-  // Rewrite just the current active slide with AI
-  const handleRewriteCurrentSlideWithAi = () => {
-    const trimmed = aiPrompt.trim() || 'generate a brand content using employeeos';
+  // --------------------------------------------------------------------------
+  // REWRITE / RESTYLE CURRENT SLIDE WITH AI
+  // Respects Lock Design toggle, Tone presets, Length, & generates 3 CSS variations
+  // --------------------------------------------------------------------------
+  const handleExecuteRewriteSlide = async () => {
+    const trimmed = aiPrompt.trim() || currentSlide.headline;
+    const effectiveAction: RewriteAction = isDesignLocked ? 'text_only' : rewriteAction;
+
+    pushVersionSnapshot(
+      effectiveAction === 'restyle_only'
+        ? `Before Restyle (Slide ${activeSlideIdx + 1})`
+        : `Before AI Rewrite (Slide ${activeSlideIdx + 1})`
+    );
+
     setIsGeneratingAi(true);
     setTopbarLoading(true);
+    setStyleVariations([]);
 
-    setTimeout(() => {
-      try {
-        const updatedSlide = generateAiSlideCopy(
-          trimmed,
-          selectedTemplateId,
-          activeSlideIdx,
-          templateSlides.length,
-          currentSlide
-        );
+    try {
+      const { brandKit, aiConfig } = readLocalAiPayload();
+      const activeRawHtml = applyCanvasDimensionsToHtml(
+        getPlaceholderCodeForSlide(currentSlide),
+        canvasWidth,
+        canvasHeight
+      );
 
-        setTemplateSlides((prev) =>
-          prev.map((s, idx) => (idx === activeSlideIdx ? updatedSlide : s))
-        );
-        setCompiledImages([]);
-        setIsRawHtmlMode(false);
-        setToastMessage(`✨ Slide ${activeSlideIdx + 1} copy refreshed with AI!`);
-        setTimeout(() => setToastMessage(null), 3000);
-      } finally {
-        setIsGeneratingAi(false);
-        setTopbarLoading(false);
+      const res = await fetch('/api/ai/carousel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'rewrite_slide',
+          prompt: trimmed,
+          slideIndex: activeSlideIdx,
+          totalSlides: templateSlides.length,
+          currentSlide,
+          rewriteAction: effectiveAction,
+          tone: rewriteTone,
+          length: rewriteLength,
+          instruction: rewriteInstruction,
+          lockDesign: isDesignLocked,
+          currentHtml: activeRawHtml,
+          canvasWidth,
+          canvasHeight,
+          platforms: selectedPlatforms,
+          brandKit,
+          aiConfig,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        if (data.slide && (effectiveAction === 'text_only' || effectiveAction === 'both')) {
+          setTemplateSlides((prev) =>
+            prev.map((s, idx) =>
+              idx === activeSlideIdx
+                ? {
+                    ...s,
+                    title: data.slide.title || s.title,
+                    tag: data.slide.tag ?? s.tag,
+                    stat: data.slide.stat !== undefined ? data.slide.stat : s.stat,
+                    headline: data.slide.headline || s.headline,
+                    body: data.slide.body || s.body,
+                    footerText: data.slide.footerText ?? s.footerText,
+                    footerBadge: data.slide.footerBadge ?? s.footerBadge,
+                  }
+                : s
+            )
+          );
+          setCompiledImages([]);
+        }
+
+        if (!isDesignLocked && Array.isArray(data.variations) && data.variations.length > 0) {
+          setStyleVariations(data.variations);
+          showToast(`✨ Generated ${data.variations.length} CSS style variations! Pick one below.`);
+        } else {
+          setIsRewritePanelOpen(false);
+          showToast(
+            isDesignLocked
+              ? `✨ Slide ${activeSlideIdx + 1} copy rewritten (Design Locked — HTML/CSS untouched).`
+              : `✨ Slide ${activeSlideIdx + 1} updated via ${data.provider || 'AI'}!`
+          );
+        }
+        setAiEngineStatus(data.provider || 'AI Engine');
       }
-    }, 600);
+    } catch (err) {
+      console.error('Rewrite slide error:', err);
+      showToast('Could not complete rewrite. Check your settings or try again.');
+    } finally {
+      setIsGeneratingAi(false);
+      setTopbarLoading(false);
+    }
+  };
+
+  // Apply chosen CSS variation WITHOUT altering HTML markup or {{placeholders}}
+  const handleApplyStyleVariation = (variation: StyleVariation) => {
+    if (isDesignLocked) {
+      showToast('🔒 Design is locked. Unlock design to apply CSS restyles.');
+      return;
+    }
+
+    pushVersionSnapshot(`Before Style "${variation.name}"`);
+
+    const applyToSlide = (slide: InhouseTemplateSlide) => {
+      const currentRaw = getPlaceholderCodeForSlide(slide);
+      const { markup } = splitHtmlAndCss(currentRaw);
+      const nextHtml = combineHtmlAndCss(variation.css, markup);
+      return { ...slide, customHtml: nextHtml };
+    };
+
+    if (applyStyleToAllSlides) {
+      setTemplateSlides((prev) => prev.map(applyToSlide));
+    } else {
+      setTemplateSlides((prev) =>
+        prev.map((s, idx) => (idx === activeSlideIdx ? applyToSlide(s) : s))
+      );
+    }
+
+    setCompiledImages([]);
+    showToast(`🎨 Applied "${variation.name}" CSS (HTML & placeholders preserved).`);
   };
 
   // Rasterize All Slides into 2x Retina PNGs
   const handleCompileSlides = async () => {
     setIsCompiling(true);
     setTopbarLoading(true);
-    setCompileProgress('Initializing 2x retina rasterization engine...');
 
     try {
       const { toPng } = await import('html-to-image');
       const images: string[] = [];
 
       for (let i = 0; i < templateSlides.length; i++) {
-        setCompileProgress(`Compiling Slide ${i + 1} of ${templateSlides.length} (2x Retina)...`);
         const slide = templateSlides[i];
-        const html = generateTemplateSlideHtml(slide, currentTemplate.themeStyle, templateAccentColor);
+        const html = renderCompiledSlideHtml(slide);
         const dims = extractSlideDimensions(html);
 
         let dataUrl = '';
 
-        // Strategy 1: Render from DOM sandbox
         const slideContainer = document.getElementById(`dedicated-template-sandbox-${i}`);
         if (slideContainer) {
           try {
@@ -318,9 +804,7 @@ export default function TemplatesPage() {
           }
         }
 
-        // Strategy 2: Isolated HTML5 iframe fallback
         if (!isValidPngDataUrl(dataUrl)) {
-          setCompileProgress(`Optimizing Slide ${i + 1} via isolated iframe...`);
           dataUrl = await renderSlideViaIframe(html, dims.width, dims.height);
         }
 
@@ -334,9 +818,7 @@ export default function TemplatesPage() {
       setCompiledImages(images);
       setActiveCompiledIdx(0);
       setActiveTab('compiled');
-      setCompileProgress(null);
-      setToastMessage(`✅ Successfully compiled ${images.length} slides!`);
-      setTimeout(() => setToastMessage(null), 3500);
+      showToast(`✅ Successfully compiled ${images.length} slides (${canvasWidth}×${canvasHeight} @2x)!`);
       return images;
     } catch (err: any) {
       console.error('Template compilation failed:', err);
@@ -344,7 +826,6 @@ export default function TemplatesPage() {
     } finally {
       setIsCompiling(false);
       setTopbarLoading(false);
-      setCompileProgress(null);
     }
   };
 
@@ -359,7 +840,6 @@ export default function TemplatesPage() {
     setIsPublishModalOpen(true);
   };
 
-  // Download Individual Slide PNG
   const handleDownloadSlide = (idx: number) => {
     const imgUrl = compiledImages[idx];
     if (!imgUrl) return;
@@ -369,7 +849,6 @@ export default function TemplatesPage() {
     a.click();
   };
 
-  // Download All Compiled Slides
   const handleDownloadAllSlides = () => {
     compiledImages.forEach((imgUrl, i) => {
       setTimeout(() => {
@@ -380,11 +859,6 @@ export default function TemplatesPage() {
       }, i * 250);
     });
   };
-
-  // AI Caption Refinement State
-  const [isRefiningCaption, setIsRefiningCaption] = useState(false);
-  const [previousPublishCaption, setPreviousPublishCaption] = useState<string | null>(null);
-  const [captionAgentBadge, setCaptionAgentBadge] = useState<string | null>(null);
 
   const handleRefinePublishCaption = async (style: string = 'smart') => {
     setIsRefiningCaption(true);
@@ -410,7 +884,6 @@ export default function TemplatesPage() {
     }
   };
 
-  // Dispatch / Schedule Post
   const handlePostOrSchedule = (immediate: boolean = false) => {
     setIsScheduling(true);
     setTopbarLoading(true);
@@ -418,7 +891,6 @@ export default function TemplatesPage() {
     const postId = `post-${Date.now()}`;
     const scheduledIso = immediate ? new Date().toISOString() : new Date(publishDate).toISOString();
 
-    // If Instagram is targeted and slides are compiled, also queue to residential schedule engine
     if (publishPlatforms.includes('instagram') && compiledImages.length > 0) {
       try {
         fetch('/api/instagram/schedule', {
@@ -434,7 +906,6 @@ export default function TemplatesPage() {
           }),
         }).catch(() => {});
 
-        // Forward to companion bridge if online
         fetch('http://127.0.0.1:4545/schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -455,7 +926,7 @@ export default function TemplatesPage() {
       setTopbarLoading(false);
 
       if (typeof window !== 'undefined') {
-        const key = `synergy_scheduled_posts_${business?.id || 'biz-crosstech'}`;
+        const key = `synergy_scheduled_posts_${bizId}`;
         const existing = JSON.parse(localStorage.getItem(key) || '[]');
         const newPost = {
           id: postId,
@@ -487,6 +958,7 @@ export default function TemplatesPage() {
 
   const categories: CategoryFilter[] = [
     'All',
+    'Custom',
     'Executive & B2B',
     'Thought Leadership',
     'Metrics & Growth',
@@ -495,12 +967,20 @@ export default function TemplatesPage() {
     'Quotes & Authority',
   ];
 
+  // Active slide's compiled HTML for Live Preview & Raw HTML editing
+  const activeCompiledPreviewHtml = renderCompiledSlideHtml(currentSlide);
+  const activeRawPlaceholderHtml = applyCanvasDimensionsToHtml(
+    getPlaceholderCodeForSlide(currentSlide),
+    canvasWidth,
+    canvasHeight
+  );
+
   return (
     <div className="animate-page-enter space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 bg-neutral-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-slide-up flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -509,17 +989,16 @@ export default function TemplatesPage() {
       <SignatureHeroCard
         tagBadge={`${business?.name || 'Business'} • Creative Production`}
         title="Carousel Templates Library & Visual Studio"
-        description="Explore our in-house collection of high-converting social carousel templates. Generate tailored slide copy with AI while preserving pixel-perfect template styling, compile to 2x Retina PNGs, and publish directly."
+        description="Create reusable HTML/CSS templates with dynamic variables, lock your design so AI only updates copy, customize canvas dimensions per platform, and compile 2x Retina PNGs."
       />
 
       {/* ========================================================================
-          SECTION 1: TEMPLATE CATALOG SHELF (Scalable Filter & Selection Grid)
+          SECTION 1: TEMPLATE CATALOG SHELF
           ======================================================================== */}
       <div className="space-y-4">
-        {/* Search & Category Filter Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-          {/* Category Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+        {/* Search, Category Filter & Create New Template Bar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
             {categories.map((cat) => (
               <button
                 key={cat}
@@ -532,54 +1011,133 @@ export default function TemplatesPage() {
                 }`}
               >
                 {cat}
+                {cat === 'Custom' && Object.keys(customTemplates).length > 0 && (
+                  <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-blue-500 text-white text-[10px]">
+                    {Object.keys(customTemplates).length}
+                  </span>
+                )}
               </button>
             ))}
           </div>
 
-          {/* Search Box */}
-          <div className="relative min-w-[240px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search templates..."
-              className="w-full h-9 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-neutral-900 outline-none focus:bg-white focus:border-blue-600 transition-all font-medium"
-            />
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-[200px] flex-1 lg:flex-initial">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search templates..."
+                className="w-full h-9 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-neutral-900 outline-none focus:bg-white focus:border-blue-600 transition-all font-medium"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTemplateModalMode('create');
+                setTemplateModalInitial(undefined);
+                setTemplateModalOpen(true);
+              }}
+              className="btn btn-primary text-xs flex items-center gap-1.5 h-9 px-3.5 whitespace-nowrap shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create New Template</span>
+            </button>
           </div>
         </div>
 
         {/* Template Cards Shelf Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {/* Create New Template Card directly next to existing templates */}
+          <button
+            type="button"
+            onClick={() => {
+              setTemplateModalMode('create');
+              setTemplateModalInitial(undefined);
+              setTemplateModalOpen(true);
+            }}
+            className="p-4 rounded-2xl text-left border-2 border-dashed border-blue-300 bg-blue-50/40 hover:bg-blue-50/90 hover:border-blue-500 transition-all flex flex-col items-center justify-center text-center h-48 group space-y-2.5"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+              <Plus className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-heading font-extrabold text-sm text-neutral-900">
+                Create New Template
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-[200px]">
+                Build &amp; save your own HTML/CSS design with <code className="font-mono">{'{{variables}}'}</code>.
+              </p>
+            </div>
+          </button>
+
           {filteredTemplates.map((tpl) => {
             const isSelected = selectedTemplateId === tpl.id;
             return (
-              <button
+              <div
                 key={tpl.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => handleSelectTemplate(tpl.id)}
-                className={`p-4 rounded-2xl text-left border transition-all relative overflow-hidden flex flex-col justify-between h-48 group ${
+                onKeyDown={(e) => e.key === 'Enter' && handleSelectTemplate(tpl.id)}
+                className={`p-4 rounded-2xl text-left border transition-all relative overflow-hidden flex flex-col justify-between h-48 group cursor-pointer ${
                   isSelected
                     ? 'border-blue-600 bg-white ring-2 ring-blue-500/30 shadow-lg scale-[1.01]'
                     : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-md'
                 }`}
               >
-                {/* Top Accent Strip */}
                 <div
                   className="h-2 w-full rounded-full mb-3 transition-transform group-hover:scale-x-105"
                   style={{ background: tpl.accentColors[0] }}
                 />
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                      {tpl.badge}
-                    </span>
-                    {isSelected && (
-                      <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                        <Check className="w-3 h-3 stroke-[3]" />
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full truncate ${
+                          tpl.isCustom
+                            ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                            : 'text-slate-500 bg-slate-100'
+                        }`}
+                      >
+                        {tpl.isCustom ? `My Template • ${tpl.badge}` : tpl.badge}
                       </span>
-                    )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {tpl.isCustom && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTemplateModalMode('edit');
+                              setTemplateModalInitial(tpl);
+                              setTemplateModalOpen(true);
+                            }}
+                            className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50"
+                            title="Edit saved template HTML & CSS"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteCustomTemplate(tpl.id, e)}
+                            className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50"
+                            title="Delete custom template"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </>
+                      )}
+                      {isSelected && (
+                        <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <h3 className="font-heading font-extrabold text-sm text-neutral-900 line-clamp-1">
@@ -592,91 +1150,275 @@ export default function TemplatesPage() {
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs font-mono">
-                  <span className="text-slate-400">{tpl.slides.length} Slides</span>
+                  <span className="text-slate-400">
+                    {tpl.slides.length} Slides • {tpl.canvasPreset || '4:5'}
+                  </span>
                   <span
                     className={`font-semibold flex items-center gap-1 ${
                       isSelected ? 'text-blue-600' : 'text-slate-600 group-hover:text-blue-600'
                     }`}
                   >
-                    <span>{isSelected ? 'Active Template' : 'Edit Template'}</span>
+                    <span>{isSelected ? 'Active Template' : 'Use Template'}</span>
                     <ArrowRight className="w-3 h-3" />
                   </span>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
       </div>
 
       {/* ========================================================================
-          SECTION 2: LIVE VISUAL EDITOR & REAL-TIME PREVIEW
+          SECTION 2: LIVE VISUAL EDITOR & REAL-TIME SCALED PREVIEW
           ======================================================================== */}
       <div id="template-editor-section" className="pt-2 space-y-4">
-        {/* 2-Column Studio Grid: Left Form (7 cols), Right Preview (5 cols) */}
         <div className="grid grid-cols-12 gap-6 items-start">
-          {/* Left Column: Slide Tabs + Field Editor */}
+          {/* Left Column: AI Objective + Author Profile + Slide Editor */}
           <div className="col-span-12 lg:col-span-7 space-y-4">
-            {/* AI Carousel Content Generator Card (Template Editing Only) */}
+            {/* AI Carousel Content Objective Card */}
             <div className="card p-5 space-y-3.5 bg-gradient-to-b from-white via-white to-slate-50/70 border border-slate-200/90 shadow-sm relative overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                 <span className="text-xs font-bold uppercase tracking-wider text-neutral-800 flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-purple-600" />
-                  <span>Content Objective & Prompt</span>
+                  <span>Content Objective &amp; Prompt</span>
                 </span>
-                <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1.5 shadow-xs">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Brand Kit Active</span>
-                </span>
+
+                <div className="flex items-center gap-2">
+                  {aiEngineStatus && (
+                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                      {aiEngineStatus}
+                    </span>
+                  )}
+                  <Link
+                    href="/settings"
+                    className="text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1.5"
+                    title="Configure LLM API keys or Brand Kit in Settings"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Brand Kit Active</span>
+                  </Link>
+                </div>
               </div>
 
               <textarea
                 rows={3}
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                className="w-full p-3.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-neutral-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 outline-none transition-all resize-none shadow-sm placeholder:text-slate-400 leading-relaxed"
-                placeholder="e.g. generate a brand content using employeeos, 5 lessons on B2B SaaS growth, or why async communication wins..."
+                className="w-full p-3.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-neutral-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 outline-none transition-all resize-y shadow-sm placeholder:text-slate-400 leading-relaxed"
+                placeholder="Paste your content objective, topics, or pillars (e.g. Slide 1: Business fundamentals, Slide 2: Money, Slide 3: Mindset)..."
               />
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                {/* Target Platform Adapters */}
-                <div>
-                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    Target Platform Adapters
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {(['instagram', 'linkedin', 'x'] as SocialPlatform[]).map((p) => {
-                      const isSelected = selectedPlatforms.includes(p);
-                      return (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => togglePlatform(p)}
-                          className={`px-3 py-1 rounded-full text-xs font-bold transition-all border ${
-                            isSelected
-                              ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {p === 'x' ? 'X (Twitter)' : p.charAt(0).toUpperCase() + p.slice(1)}
-                        </button>
-                      );
-                    })}
+              {/* Tone & Length & Platform Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  {/* Target Platforms */}
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Platforms
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(['instagram', 'linkedin', 'x'] as SocialPlatform[]).map((p) => {
+                        const isSelected = selectedPlatforms.includes(p);
+                        return (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => togglePlatform(p)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all border ${
+                              isSelected
+                                ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {p === 'x' ? 'X' : p.charAt(0).toUpperCase() + p.slice(1)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Tone Preset */}
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Tone
+                    </span>
+                    <select
+                      value={aiTone}
+                      onChange={(e) => setAiTone(e.target.value as TonePreset)}
+                      className="h-7 px-2 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-600"
+                    >
+                      <option value="business">Business</option>
+                      <option value="harsh_truth">Harsh Truth</option>
+                      <option value="motivational">Motivational</option>
+                      <option value="analytical">Analytical</option>
+                    </select>
+                  </div>
+
+                  {/* Length Preset */}
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Length
+                    </span>
+                    <select
+                      value={aiLength}
+                      onChange={(e) => setAiLength(e.target.value as LengthPreset)}
+                      className="h-7 px-2 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-600"
+                    >
+                      <option value="shorter">Shorter</option>
+                      <option value="standard">Standard</option>
+                      <option value="longer">Longer</option>
+                    </select>
                   </div>
                 </div>
 
-                {/* Generate Button */}
+                {/* Generate / Regenerate Button */}
                 <div className="flex items-center gap-2 self-end sm:self-center">
                   <button
                     type="button"
                     onClick={handleGenerateAiContent}
                     disabled={isGeneratingAi || !aiPrompt.trim()}
-                    className="btn btn-primary text-xs flex items-center gap-2 py-2 px-4 shadow-md bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold disabled:opacity-50 transition-all hover:scale-[1.01]"
+                    className="btn btn-primary text-xs flex items-center gap-2 py-2 px-4 shadow-md bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold disabled:opacity-50 transition-all"
+                    title="Fills only slide variables ({{tag}}, {{headline}}, {{body}}, {{footer_left}}). Never overwrites your saved HTML/CSS."
                   >
                     <Sparkles className={`w-3.5 h-3.5 ${isGeneratingAi ? 'animate-spin' : ''}`} />
-                    <span>{isGeneratingAi ? 'Generating Copy...' : 'Generate with AI'}</span>
+                    <span>{isGeneratingAi ? 'Generating...' : 'Generate / Regenerate Variables'}</span>
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* Author / Profile Identity Bar ({{avatar}}, {{name}}, {{handle}}) */}
+            <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  {authorProfile.avatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={authorProfile.avatar}
+                      alt={authorProfile.name}
+                      className="w-8 h-8 rounded-full object-cover border border-slate-300"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400">
+                      <UserCircle2 className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-neutral-900">
+                        {authorProfile.name || 'Your Name'}
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-500">
+                        {authorProfile.handle || '@handle'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-400">
+                      Global profile variables: <code className="font-mono">{'{{avatar}}'}</code>, <code className="font-mono">{'{{name}}'}</code>, <code className="font-mono">{'{{handle}}'}</code>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !showAuthorHeader;
+                      setShowAuthorHeader(next);
+                      setCompiledImages([]);
+                      showToast(
+                        next
+                          ? '👤 Author header ({{avatar}}, {{name}}, {{handle}}) enabled on slides.'
+                          : '👤 Author header hidden on slides.'
+                      );
+                    }}
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
+                      showAuthorHeader
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                    title="Show {{avatar}}, {{name}} & {{handle}} at the top of built-in slides"
+                  >
+                    {showAuthorHeader ? 'Showing on Slides' : 'Show on Slides'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsAuthorPanelOpen(!isAuthorPanelOpen)}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-lg hover:bg-blue-50 transition-colors"
+                  >
+                    {isAuthorPanelOpen ? 'Done' : 'Edit Profile Vars'}
+                  </button>
+                </div>
+              </div>
+
+              {isAuthorPanelOpen && (
+                <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 animate-fade-in">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      Name ({'{{name}}'})
+                    </label>
+                    <input
+                      type="text"
+                      value={authorProfile.name}
+                      onChange={(e) =>
+                        persistAuthorProfile({ ...authorProfile, name: e.target.value })
+                      }
+                      className="w-full h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      Handle ({'{{handle}}'})
+                    </label>
+                    <input
+                      type="text"
+                      value={authorProfile.handle}
+                      onChange={(e) =>
+                        persistAuthorProfile({ ...authorProfile, handle: e.target.value })
+                      }
+                      className="w-full h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      Avatar DP ({'{{avatar}}'})
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={authorProfile.avatar}
+                        onChange={(e) =>
+                          persistAuthorProfile({ ...authorProfile, avatar: e.target.value })
+                        }
+                        placeholder="Image URL or upload"
+                        className="w-full h-8 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                      />
+                      <label
+                        className="h-8 px-2.5 bg-neutral-900 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 hover:bg-neutral-800"
+                        title="Upload DP image"
+                      >
+                        <Upload className="w-3 h-3" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                persistAuthorProfile({ ...authorProfile, avatar: reader.result });
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Slide Navigation Tabs */}
@@ -732,9 +1474,145 @@ export default function TemplatesPage() {
               </div>
             </div>
 
-            {/* Slide Fields Editor Card */}
+            {/* Slide Fields & Template Design Editor Card */}
             <div className="card p-5 space-y-4">
-              {/* Header: Accent Swatches + Mode Switch */}
+              {/* Toolbar Row 1: Canvas Size + Lock Design + History + Save Template */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                {/* Canvas Size Selector */}
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-600 uppercase flex items-center gap-1">
+                    <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Canvas:</span>
+                  </span>
+                  <select
+                    value={canvasPreset}
+                    onChange={(e) => handleChangeCanvasPreset(e.target.value as CanvasAspectKey)}
+                    className="h-8 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-neutral-800 outline-none focus:border-blue-600"
+                  >
+                    {Object.values(CANVAS_PRESETS).map((p) => (
+                      <option key={p.key} value={p.key}>
+                        {p.shortLabel} ({p.width}×{p.height})
+                      </option>
+                    ))}
+                    {canvasPreset === 'custom' && (
+                      <option value="custom">
+                        Custom ({canvasWidth}×{canvasHeight})
+                      </option>
+                    )}
+                  </select>
+                </div>
+
+                {/* Design Lock + Version History + Save Template */}
+                <div className="flex flex-wrap items-center gap-1.5 relative">
+                  {/* Lock Design Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !isDesignLocked;
+                      setIsDesignLocked(next);
+                      if (next && rewriteAction !== 'text_only') {
+                        setRewriteAction('text_only');
+                      }
+                      showToast(
+                        next
+                          ? '🔒 Design Locked: AI can only edit text variables, never HTML/CSS.'
+                          : '🔓 Design Unlocked: AI restyling & CSS variations enabled.'
+                      );
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-all ${
+                      isDesignLocked
+                        ? 'bg-amber-50 text-amber-800 border-amber-300 shadow-xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                    title="When locked, AI can only edit variable text fields and cannot modify HTML or CSS."
+                  >
+                    {isDesignLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    <span>{isDesignLocked ? 'Design Locked' : 'Design Unlocked'}</span>
+                  </button>
+
+                  {/* Undo / Version History */}
+                  <button
+                    type="button"
+                    disabled={versionHistory.length === 0}
+                    onClick={() => handleRestoreSnapshot(versionHistory[0])}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 disabled:opacity-40 flex items-center gap-1"
+                    title="Undo last AI rewrite or restyle"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Undo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={versionHistory.length === 0}
+                    onClick={() => setIsHistoryOpen(!isHistoryOpen)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 disabled:opacity-40 flex items-center gap-1"
+                    title="Browse version history"
+                  >
+                    <History className="w-3 h-3" />
+                    <span>History ({versionHistory.length})</span>
+                  </button>
+
+                  {/* Save as My Template / Update */}
+                  {currentTemplate.isCustom && (
+                    <button
+                      type="button"
+                      onClick={handleUpdateCurrentCustomTemplate}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Save Changes</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleOpenSaveAsModal}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 flex items-center gap-1.5"
+                    title="Save current HTML, CSS & layout as a reusable template"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    <span>Save as My Template</span>
+                  </button>
+
+                  {/* Version History Dropdown */}
+                  {isHistoryOpen && versionHistory.length > 0 && (
+                    <div className="absolute right-0 top-10 z-30 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-2 space-y-1">
+                      <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100">
+                        <span className="text-[11px] font-bold text-slate-700 uppercase">
+                          Version History
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsHistoryOpen(false)}
+                          className="text-slate-400 hover:text-slate-700"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto space-y-1">
+                        {versionHistory.map((snap) => (
+                          <button
+                            key={snap.id}
+                            type="button"
+                            onClick={() => handleRestoreSnapshot(snap)}
+                            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-between gap-2"
+                          >
+                            <span className="text-xs font-semibold text-neutral-800 truncate">
+                              {snap.label}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                              {snap.timestamp}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Toolbar Row 2: Accent Swatches + Rewrite Slide with AI + Raw HTML */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-3">
                   <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
@@ -769,12 +1647,15 @@ export default function TemplatesPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleRewriteCurrentSlideWithAi}
+                    onClick={() => setIsRewritePanelOpen(!isRewritePanelOpen)}
                     disabled={isGeneratingAi}
-                    className="text-xs font-semibold text-purple-700 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-purple-200"
-                    title="Regenerate this specific slide's copy using the AI prompt"
+                    className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border ${
+                      isRewritePanelOpen
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'text-purple-700 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 border-purple-200'
+                    }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                    <Wand2 className="w-3.5 h-3.5" />
                     <span>Rewrite Slide with AI</span>
                   </button>
 
@@ -789,13 +1670,216 @@ export default function TemplatesPage() {
                 </div>
               </div>
 
-              {/* Form Fields: Visual Mode */}
+              {/* Rewrite Slide with AI Options Panel */}
+              {isRewritePanelOpen && (
+                <div className="p-4 rounded-xl bg-purple-50/70 border border-purple-200 space-y-3 animate-fade-in">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-purple-950 flex items-center gap-1.5">
+                      <Wand2 className="w-3.5 h-3.5 text-purple-600" />
+                      <span>AI Rewrite &amp; Restyle Options (Slide {activeSlideIdx + 1})</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsRewritePanelOpen(false)}
+                      className="text-purple-500 hover:text-purple-800"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Mode Selector */}
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold text-purple-900 uppercase">
+                      Action Mode {isDesignLocked && '(Design Locked — Only Text Editable)'}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'text_only', label: 'Rewrite Text Only', disabled: false },
+                        { id: 'restyle_only', label: 'Restyle CSS Only', disabled: isDesignLocked },
+                        { id: 'both', label: 'Both (Text + Restyle)', disabled: isDesignLocked },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={opt.disabled}
+                          onClick={() => setRewriteAction(opt.id as RewriteAction)}
+                          className={`px-3 py-2 rounded-lg text-xs font-bold border transition-all text-center ${
+                            rewriteAction === opt.id
+                              ? 'bg-purple-700 text-white border-purple-700 shadow-sm'
+                              : 'bg-white text-slate-700 border-purple-200 hover:bg-purple-100/60'
+                          } disabled:opacity-40 disabled:cursor-not-allowed`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Tone & Length Presets */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <span className="block text-[10px] font-bold text-purple-900 uppercase mb-1">
+                        Tone Preset
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          { id: 'business', label: 'Business' },
+                          { id: 'harsh_truth', label: 'Harsh Truth' },
+                          { id: 'motivational', label: 'Motivational' },
+                          { id: 'analytical', label: 'Analytical' },
+                        ].map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setRewriteTone(t.id as TonePreset)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                              rewriteTone === t.id
+                                ? 'bg-neutral-900 text-white border-neutral-900'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-[10px] font-bold text-purple-900 uppercase mb-1">
+                        Copy Length
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          { id: 'shorter', label: 'Shorter' },
+                          { id: 'standard', label: 'Standard' },
+                          { id: 'longer', label: 'Longer' },
+                        ].map((l) => (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() => setRewriteLength(l.id as LengthPreset)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                              rewriteLength === l.id
+                                ? 'bg-neutral-900 text-white border-neutral-900'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {l.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Extra Instruction */}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={rewriteInstruction}
+                      onChange={(e) => setRewriteInstruction(e.target.value)}
+                      placeholder="Optional focus (e.g. emphasize cash flow discipline, use minimal dark style)..."
+                      className="flex-1 h-9 px-3 bg-white border border-purple-200 rounded-lg text-xs text-neutral-900 outline-none focus:border-purple-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleExecuteRewriteSlide}
+                      disabled={isGeneratingAi}
+                      className="btn btn-primary text-xs bg-purple-700 hover:bg-purple-800 px-4 h-9 flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 ${isGeneratingAi ? 'animate-spin' : ''}`} />
+                      <span>{isGeneratingAi ? 'Working...' : 'Run AI Rewrite'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Style Variations Picker (Shown after Restyle generates 3 options) */}
+              {styleVariations.length > 0 && !isDesignLocked && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 animate-fade-in">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-neutral-900">
+                        Pick a CSS Style Variation ({styleVariations.length} options)
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        All <code className="font-mono">{'{{placeholders}}'}</code>, field names &amp; HTML markup remain untouched.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={applyStyleToAllSlides}
+                          onChange={(e) => setApplyStyleToAllSlides(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>Apply to all slides</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setStyleVariations([])}
+                        className="text-xs text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {styleVariations.map((variation) => {
+                      const { markup } = splitHtmlAndCss(activeRawPlaceholderHtml);
+                      const varHtml = compileTemplateWithVariables(
+                        combineHtmlAndCss(variation.css, markup),
+                        currentSlide,
+                        authorProfile,
+                        templateAccentColor
+                      );
+                      return (
+                        <div
+                          key={variation.id}
+                          className="bg-white border border-slate-200 rounded-xl p-2.5 flex flex-col justify-between space-y-2 hover:border-blue-500 transition-all"
+                        >
+                          <ScaledSlidePreview html={varHtml} maxHeight={180} />
+                          <div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold text-neutral-900 truncate">
+                                {variation.name}
+                              </span>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {variation.previewSwatches.map((hex, i) => (
+                                  <span
+                                    key={i}
+                                    className="w-2.5 h-2.5 rounded-full border border-slate-300"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                            <p className="text-[10px] text-slate-500 line-clamp-2 mt-0.5">
+                              {variation.description}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyStyleVariation(variation)}
+                            className="w-full py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-bold transition-colors"
+                          >
+                            Apply Style
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Form Fields: Visual Mode (Always connected to {{placeholders}}) */}
               {!isRawHtmlMode ? (
                 <div className="space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Tag / Pill Badge
+                        Tag / Pill Badge <span className="font-mono text-blue-600">{'{{tag}}'}</span>
                       </label>
                       <input
                         type="text"
@@ -808,7 +1892,7 @@ export default function TemplatesPage() {
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Big Stat / Metric (Optional)
+                        Big Stat / Metric <span className="font-mono text-blue-600">{'{{stat}}'}</span>
                       </label>
                       <input
                         type="text"
@@ -822,7 +1906,7 @@ export default function TemplatesPage() {
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                      Slide Headline
+                      Slide Headline <span className="font-mono text-blue-600">{'{{headline}}'}</span>
                     </label>
                     <input
                       type="text"
@@ -835,7 +1919,7 @@ export default function TemplatesPage() {
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                      Slide Body / Content Description
+                      Slide Body / Content Description <span className="font-mono text-blue-600">{'{{body}}'}</span>
                     </label>
                     <textarea
                       rows={4}
@@ -849,7 +1933,7 @@ export default function TemplatesPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Footer Left Text
+                        Footer Left Text <span className="font-mono text-blue-600">{'{{footer_left}}'}</span>
                       </label>
                       <input
                         type="text"
@@ -862,7 +1946,7 @@ export default function TemplatesPage() {
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Footer Right Badge
+                        Footer Right Badge <span className="font-mono text-blue-600">{'{{footer_right}}'}</span>
                       </label>
                       <input
                         type="text"
@@ -875,34 +1959,76 @@ export default function TemplatesPage() {
                   </div>
                 </div>
               ) : (
-                /* Raw HTML Mode */
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>Direct HTML/CSS Code for Slide {activeSlideIdx + 1}:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateField('customHtml', '')}
-                      className="text-red-500 hover:text-red-700 font-semibold"
-                    >
-                      Reset to Template Structure
-                    </button>
+                /* Raw HTML & CSS Mode with Placeholder Variables */
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                    <span>
+                      Template HTML &amp; CSS for Slide {activeSlideIdx + 1} (uses{' '}
+                      <code className="font-mono text-slate-700">{'{{variables}}'}</code>):
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={handleApplyHtmlToAllSlides}
+                        className="text-blue-600 hover:text-blue-800 font-semibold"
+                      >
+                        Apply HTML to All Slides
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetToPlaceholderStructure}
+                        className="text-red-500 hover:text-red-700 font-semibold"
+                      >
+                        Reset to Template Structure
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Clickable Variable Chips */}
+                  <div className="flex flex-wrap gap-1">
+                    {TEMPLATE_VARIABLES.map((v) => (
+                      <button
+                        key={v.token}
+                        type="button"
+                        onClick={() => {
+                          const el = rawHtmlTextareaRef.current;
+                          if (el && typeof el.selectionStart === 'number') {
+                            const start = el.selectionStart;
+                            const end = el.selectionEnd ?? start;
+                            const next =
+                              activeRawPlaceholderHtml.slice(0, start) +
+                              v.token +
+                              activeRawPlaceholderHtml.slice(end);
+                            handleUpdateField('customHtml', next);
+                            requestAnimationFrame(() => {
+                              el.focus();
+                              el.setSelectionRange(start + v.token.length, start + v.token.length);
+                            });
+                          } else {
+                            handleUpdateField(
+                              'customHtml',
+                              `${activeRawPlaceholderHtml}\n${v.token}`
+                            );
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-mono text-[10px] font-bold"
+                        title={`Insert ${v.label}`}
+                      >
+                        {v.token}
+                      </button>
+                    ))}
+                  </div>
+
                   <textarea
-                    rows={14}
-                    value={
-                      currentSlide.customHtml ??
-                      generateTemplateSlideHtml(
-                        currentSlide,
-                        currentTemplate.themeStyle,
-                        templateAccentColor
-                      )
-                    }
+                    ref={rawHtmlTextareaRef}
+                    rows={15}
+                    value={activeRawPlaceholderHtml}
                     onChange={(e) => handleUpdateField('customHtml', e.target.value)}
                     className="w-full p-4 bg-slate-900 text-emerald-400 font-mono text-xs rounded-xl outline-none border border-slate-700 focus:border-blue-500 leading-relaxed resize-y shadow-inner"
-                    placeholder="<style>...</style><div class='carousel-slide'>...</div>"
+                    placeholder="<style>...</style><div class='carousel-slide'>...{{headline}}...</div>"
                   />
                   <p className="text-[11px] text-slate-500">
-                    💡 Custom HTML entered here will be rendered live in the preview and compiled into the retina PNGs.
+                    💡 Use <code className="font-mono">{'{{tag}}'}</code>, <code className="font-mono">{'{{stat}}'}</code>, <code className="font-mono">{'{{headline}}'}</code>, <code className="font-mono">{'{{body}}'}</code>, <code className="font-mono">{'{{footer_left}}'}</code>, <code className="font-mono">{'{{footer_right}}'}</code>, <code className="font-mono">{'{{avatar}}'}</code>, <code className="font-mono">{'{{name}}'}</code>, <code className="font-mono">{'{{handle}}'}</code>. Editing visual fields updates these placeholders live!
                   </p>
                 </div>
               )}
@@ -910,7 +2036,7 @@ export default function TemplatesPage() {
               {/* Bottom Action Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
                 <span className="text-xs text-slate-500">
-                  {templateSlides.length} slides configured • Real-time preview active
+                  {templateSlides.length} slides • {canvasWidth}×{canvasHeight}px ({canvasPreset})
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -938,7 +2064,7 @@ export default function TemplatesPage() {
             </div>
           </div>
 
-          {/* Right Column: Live Preview & Compiled Gallery */}
+          {/* Right Column: Scaled Live Preview & Compiled Gallery */}
           <div className="col-span-12 lg:col-span-5 space-y-4">
             <div className="card p-5 space-y-4">
               {/* View Switcher Tabs */}
@@ -979,25 +2105,14 @@ export default function TemplatesPage() {
                 </span>
               </div>
 
-              {/* Viewport: Live Real-Time Preview */}
+              {/* Viewport: Scaled Live Real-Time Preview */}
               {activeTab === 'preview' && (
                 <div className="space-y-4">
-                  <div className="w-full flex items-center justify-center p-6 bg-slate-950/5 rounded-2xl border border-slate-200/80 min-h-[500px]">
-                    <div
-                      className="rounded-2xl shadow-2xl transition-all duration-300"
-                      style={{
-                        width: '360px',
-                        minHeight: '450px',
-                      }}
-                      dangerouslySetInnerHTML={{
-                        __html: generateTemplateSlideHtml(
-                          currentSlide,
-                          currentTemplate.themeStyle,
-                          templateAccentColor
-                        ),
-                      }}
-                    />
-                  </div>
+                  <ScaledSlidePreview
+                    html={activeCompiledPreviewHtml}
+                    maxHeight={500}
+                    showDimensionBadge
+                  />
 
                   {/* Navigation Arrows */}
                   <div className="flex items-center justify-between pt-2">
@@ -1046,47 +2161,35 @@ export default function TemplatesPage() {
                 <div className="space-y-4">
                   {compiledImages.length > 0 ? (
                     <div className="space-y-4">
-                      <div className="w-full flex flex-col items-center justify-center p-6 bg-slate-950/5 rounded-2xl border border-slate-200/80 min-h-[500px]">
-                        <div
-                          className="rounded-2xl shadow-2xl overflow-hidden relative border border-slate-200 bg-white"
-                          style={{
-                            width: '360px',
-                            height: '450px',
-                          }}
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={compiledImages[activeCompiledIdx]}
-                            alt={`Compiled Slide ${activeCompiledIdx + 1}`}
-                            className="w-full h-full object-contain block"
-                          />
-                          <div className="absolute top-3 right-3 bg-neutral-900/80 backdrop-blur-md text-emerald-400 font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border border-neutral-700">
-                            2x Retina PNG
-                          </div>
-                        </div>
+                      <ScaledImagePreview
+                        src={compiledImages[activeCompiledIdx]}
+                        alt={`Compiled Slide ${activeCompiledIdx + 1}`}
+                        width={canvasWidth}
+                        height={canvasHeight}
+                        maxHeight={460}
+                      />
 
-                        {/* Thumbnail Strip */}
-                        <div className="flex items-center justify-center gap-2 mt-4 flex-wrap">
-                          {compiledImages.map((img, idx) => (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => setActiveCompiledIdx(idx)}
-                              className={`w-12 h-15 rounded-lg border-2 overflow-hidden transition-all ${
-                                activeCompiledIdx === idx
-                                  ? 'border-blue-600 scale-105 shadow-md ring-2 ring-blue-500/20'
-                                  : 'border-slate-200 opacity-60 hover:opacity-100'
-                              }`}
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={img}
-                                alt={`Thumb ${idx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                            </button>
-                          ))}
-                        </div>
+                      {/* Thumbnail Strip */}
+                      <div className="flex items-center justify-center gap-2 mt-2 flex-wrap">
+                        {compiledImages.map((img, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setActiveCompiledIdx(idx)}
+                            className={`w-12 h-14 rounded-lg border-2 overflow-hidden transition-all ${
+                              activeCompiledIdx === idx
+                                ? 'border-blue-600 scale-105 shadow-md ring-2 ring-blue-500/20'
+                                : 'border-slate-200 opacity-60 hover:opacity-100'
+                            }`}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={img}
+                              alt={`Thumb ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        ))}
                       </div>
 
                       {/* Download & Publish Actions */}
@@ -1121,7 +2224,6 @@ export default function TemplatesPage() {
                       </div>
                     </div>
                   ) : (
-                    /* Empty Placeholder */
                     <div className="flex flex-col items-center justify-center py-16 px-6 text-center bg-slate-50 border border-dashed border-slate-300 rounded-2xl space-y-3 min-h-[450px]">
                       <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shadow-sm">
                         <Play className="w-5 h-5 fill-current" />
@@ -1131,7 +2233,7 @@ export default function TemplatesPage() {
                           Slides Not Rasterized Yet
                         </h4>
                         <p className="text-xs text-slate-500 max-w-xs mt-1">
-                          Click &ldquo;Compile All Slides&rdquo; to rasterize all slides into 2x Retina PNGs ready for immediate Instagram, LinkedIn, and X publishing.
+                          Click &ldquo;Compile All Slides&rdquo; to rasterize all slides into 2x Retina PNGs ready for publishing.
                         </p>
                       </div>
                       <button
@@ -1169,7 +2271,10 @@ export default function TemplatesPage() {
         }}
       >
         {templateSlides.map((s, idx) => {
-          const html = generateTemplateSlideHtml(s, currentTemplate.themeStyle, templateAccentColor);
+          const html = scopeSlideHtml(
+            renderCompiledSlideHtml(s),
+            `synergy-sandbox-slide-${idx}`
+          );
           return (
             <div
               key={s.id}
@@ -1187,6 +2292,18 @@ export default function TemplatesPage() {
           );
         })}
       </div>
+
+      {/* ========================================================================
+          CREATE / EDIT / SAVE-AS CUSTOM TEMPLATE MODAL
+          ======================================================================== */}
+      <CreateTemplateModal
+        isOpen={templateModalOpen}
+        onClose={() => setTemplateModalOpen(false)}
+        onSaveTemplate={handleSaveCustomTemplate}
+        authorProfile={authorProfile}
+        initialTemplate={templateModalInitial}
+        mode={templateModalMode}
+      />
 
       {/* ========================================================================
           PUBLISH / SCHEDULE MODAL
@@ -1218,7 +2335,6 @@ export default function TemplatesPage() {
             </div>
 
             <div className="space-y-4">
-              {/* Platforms */}
               <div>
                 <label className="settings-label">Target Social Platforms</label>
                 <div className="flex items-center gap-2">
@@ -1248,7 +2364,6 @@ export default function TemplatesPage() {
                 </div>
               </div>
 
-              {/* Caption with AI Writing Agent Refiner */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -1262,7 +2377,6 @@ export default function TemplatesPage() {
                           setCaptionAgentBadge(null);
                         }}
                         className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200"
-                        title="Revert back to previous caption draft"
                       >
                         <RotateCcw className="w-2.5 h-2.5" />
                         <span>Undo</span>
@@ -1274,8 +2388,7 @@ export default function TemplatesPage() {
                     type="button"
                     onClick={() => handleRefinePublishCaption('smart')}
                     disabled={isRefiningCaption}
-                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-xs transition-all hover:scale-[1.02] disabled:opacity-50"
-                    title="Refine caption using Content Writer Agent"
+                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
                   >
                     <Sparkles className={`w-3 h-3 text-amber-300 ${isRefiningCaption ? 'animate-spin' : ''}`} />
                     <span>{isRefiningCaption ? 'Refining...' : '✨ Fix with AI'}</span>
@@ -1283,7 +2396,7 @@ export default function TemplatesPage() {
                 </div>
 
                 {captionAgentBadge && (
-                  <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 animate-fade-in">
+                  <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900">
                     <div className="flex items-center gap-1.5">
                       <Sparkles className="w-3 h-3 text-emerald-600" />
                       <span>Refined by <strong>{captionAgentBadge}</strong></span>
@@ -1301,7 +2414,6 @@ export default function TemplatesPage() {
                 />
               </div>
 
-              {/* Date & Time */}
               <div>
                 <label className="settings-label">Schedule Date &amp; Time (UTC)</label>
                 <input
@@ -1312,7 +2424,6 @@ export default function TemplatesPage() {
                 />
               </div>
 
-              {/* Slides Summary */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-slate-600 text-xs">
                 <span>Slides Attached:</span>
                 <span className="font-mono font-bold text-neutral-900">
@@ -1321,7 +2432,7 @@ export default function TemplatesPage() {
               </div>
 
               {publishSuccessMsg && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-medium animate-fade-in">
+                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-medium">
                   {publishSuccessMsg}
                 </div>
               )}
@@ -1361,7 +2472,6 @@ export default function TemplatesPage() {
         </div>
       )}
 
-      {/* Instagram Automation Modal (Playwright Engine) */}
       <InstagramAutomationModal
         isOpen={isInstagramModalOpen}
         onClose={() => setIsInstagramModalOpen(false)}
@@ -1372,4 +2482,3 @@ export default function TemplatesPage() {
     </div>
   );
 }
-
