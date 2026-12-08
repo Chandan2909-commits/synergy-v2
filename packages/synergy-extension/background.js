@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SYNERGY SOCIAL ASSISTANT - BACKGROUND SERVICE WORKER (v1.1.4)
+ * SYNERGY SOCIAL ASSISTANT - BACKGROUND SERVICE WORKER (v1.1.5)
  * Manages floating popup windows, cookies, alarms, and exact-moment execution.
  * ============================================================================
  */
@@ -19,6 +19,10 @@ const processedPostIds = new Set();
 chrome.windows.onRemoved.addListener((windowId) => {
   if (windowId === activePopupWindowId) {
     console.log('[Background] Instagram popup window closed.');
+    const interruptedPostId = isPostingRunning ? currentRunningPostId : null;
+    if (interruptedPostId) {
+      processedPostIds.delete(interruptedPostId); // Allow clean retry if closed before completion
+    }
     activePopupWindowId = null;
     activeInstagramTabId = null;
     isPostingRunning = false;
@@ -44,6 +48,9 @@ function deliverPostToTab(tabId, payload, onDone) {
       files: ['instagram-injector.js'],
     },
     () => {
+      if (chrome.runtime.lastError) {
+        console.warn('[Background] executeScript note:', chrome.runtime.lastError.message);
+      }
       // 2. Wait 1.5s for DOM & script to mount, then dispatch EXECUTE_POST
       setTimeout(() => {
         chrome.tabs.sendMessage(tabId, { action: 'EXECUTE_POST', payload }, (res) => {
@@ -260,7 +267,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({
         success: true,
         installed: true,
-        version: '1.1.4',
+        version: '1.1.5',
         hasInstagramSession,
         origin: 'Chrome Extension Service Worker',
       });

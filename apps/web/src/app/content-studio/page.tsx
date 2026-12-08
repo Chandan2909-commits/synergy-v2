@@ -924,9 +924,19 @@ export default function ContentStudioPage() {
     'instagram',
     'linkedin',
   ]);
-  const [publishDate, setPublishDate] = useState('2026-11-05T14:00');
+  const [publishDate, setPublishDate] = useState('');
+  useEffect(() => {
+    const dt = new Date(Date.now() + 60 * 60 * 1000);
+    const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+    setPublishDate(localIso);
+  }, []);
   const [isScheduling, setIsScheduling] = useState(false);
   const [publishSuccessMsg, setPublishSuccessMsg] = useState<string | null>(null);
+  const [publishErrorMsg, setPublishErrorMsg] = useState<string | null>(null);
+  const [publishLogs, setPublishLogs] = useState<string[]>([]);
+  const activeDispatchPostIdRef = useRef<string | null>(null);
 
   // AI Caption Refinement State
   const [isRefiningCaption, setIsRefiningCaption] = useState(false);
@@ -957,78 +967,288 @@ export default function ContentStudioPage() {
     }
   };
 
-  const handlePostOrSchedule = (immediate: boolean = false) => {
+  // Listen for live progress & final result from Chrome Extension when publishing via Publish Modal
+  useEffect(() => {
+    const handleExtMsg = (event: MessageEvent) => {
+      if (!event.data || event.data.source !== 'SYNERGY_EXTENSION') return;
+      const { type, message, success, error, postId } = event.data;
+      const activeId = activeDispatchPostIdRef.current;
+      if (!activeId) return;
+
+      if (type === 'PROGRESS_UPDATE' && message) {
+        setPublishLogs((prev) => [...prev.slice(-12), message]);
+      }
+
+      if (type === 'POST_RESULT') {
+        if (postId && postId !== activeId) return;
+        setIsScheduling(false);
+        setTopbarLoading(false);
+        activeDispatchPostIdRef.current = null;
+
+        const nextStatus = success ? 'published' : 'failed';
+        if (typeof window !== 'undefined') {
+          try {
+            const key = `synergy_scheduled_posts_${business?.id || 'biz-crosstech'}`;
+            const list = JSON.parse(localStorage.getItem(key) || '[]');
+            const updated = Array.isArray(list)
+              ? list.map((p: any) =>
+                  p.id === activeId
+                    ? {
+                        ...p,
+                        status: nextStatus,
+                        error: success ? undefined : error,
+                        publishedAt: success ? new Date().toISOString() : undefined,
+                      }
+                    : p
+                )
+              : [];
+            localStorage.setItem(key, JSON.stringify(updated));
+          } catch {}
+        }
+
+        fetch('/api/instagram/schedule', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: activeId,
+            status: nextStatus,
+            error: success ? undefined : error,
+          }),
+        }).catch(() => {});
+
+        if (success) {
+          setPublishErrorMsg(null);
+          setPublishLogs((prev) => [...prev, '🎉 Post published successfully to Instagram!']);
+          setPublishSuccessMsg('🎉 Carousel published immediately to Instagram via Extension!');
+          setTimeout(() => {
+            setPublishSuccessMsg(null);
+            setPublishLogs([]);
+            setIsPublishModalOpen(false);
+          }, 3000);
+        } else {
+          setPublishSuccessMsg(null);
+          setPublishErrorMsg(error || 'Extension failed to publish to Instagram.');
+        }
+      }
+    };
+
+    window.addEventListener('message', handleExtMsg);
+    return () => window.removeEventListener('message', handleExtMsg);
+  }, [business?.id, setTopbarLoading]);
+
+  const handlePostOrSchedule = async (immediate: boolean = false) => {
     setIsScheduling(true);
     setTopbarLoading(true);
+    setPublishSuccessMsg(null);
+    setPublishErrorMsg(null);
+    setPublishLogs([]);
 
-    const postId = `post-${Date.now()}`;
-    const scheduledIso = immediate ? new Date().toISOString() : new Date(publishDate).toISOString();
+    try {
+      let slidesToPublish = compiledImages;
+      if (slidesToPublish.length === 0) {
+        setPublishLogs(['⚙️ Compiling carousel slides to 2x Retina PNGs...']);
+        const compiled = await handleCompileCarousel();
+        if (Array.isArray(compiled) && compiled.length > 0) {
+          slidesToPublish = compiled;
+        }
+      }
 
-    // If Instagram is targeted and slides are compiled, also queue to residential schedule engine
-    if (publishTargetPlatforms.includes('instagram') && compiledImages.length > 0) {
-      try {
+      if (!slidesToPublish || slidesToPublish.length === 0) {
+        throw new Error('No compiled slide images found. Please compile slides first.');
+      }
+
+      const postId = `post-${Date.now()}`;
+      const postTitle = 'Code-Compiled Multi-Slide Carousel';
+      const scheduledDateObj = immediate ? new Date() : new Date(publishDate);
+      if (!immediate && isNaN(scheduledDateObj.getTime())) {
+        throw new Error('Please choose a valid schedule date and time.');
+      }
+      const scheduledIso = scheduledDateObj.toISOString();
+
+      const hasExtension =
+        typeof document !== 'undefined' &&
+        Boolean(document.documentElement.getAttribute('data-synergy-extension'));
+      const targetsInstagram = publishTargetPlatforms.includes('instagram');
+
+      const saveLocalEntry = (status: string, extra: Record<string, any> = {}) => {
+        if (typeof window === 'undefined') return;
+        const key = `synergy_scheduled_posts_${business?.id || 'biz-crosstech'}`;
+        const existing = JSON.parse(localStorage.getItem(key) || '[]');
+        const newPost = {
+          id: postId,
+          title: postTitle,
+          caption: publishCaption,
+          platforms: publishTargetPlatforms,
+          scheduledFor: scheduledIso,
+          status,
+          slideCount: slidesToPublish.length,
+          previewUrl: slidesToPublish[0] || null,
+          slides: slidesToPublish,
+          createdAt: new Date().toISOString(),
+          ...extra,
+        };
+        localStorage.setItem(
+          key,
+          JSON.stringify([newPost, ...existing.filter((p: any) => p.id !== postId)])
+        );
+      };
+
+      // Sync with server & local companion bridge
+      if (targetsInstagram) {
         fetch('/api/instagram/schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: postId,
-            title: 'Code-Compiled Multi-Slide Carousel',
-            slides: compiledImages,
+            title: postTitle,
+            slides: slidesToPublish,
             caption: publishCaption,
             scheduledFor: scheduledIso,
             platforms: publishTargetPlatforms,
           }),
         }).catch(() => {});
 
-        // Forward to companion bridge if online
         fetch('http://127.0.0.1:4545/schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: postId,
-            title: 'Code-Compiled Multi-Slide Carousel',
-            slides: compiledImages,
+            title: postTitle,
+            slides: slidesToPublish,
             caption: publishCaption,
             scheduledFor: scheduledIso,
             platforms: publishTargetPlatforms,
           }),
         }).catch(() => {});
-      } catch {}
-    }
-
-    setTimeout(() => {
-      setIsScheduling(false);
-      setTopbarLoading(false);
-
-      if (typeof window !== 'undefined') {
-        const key = `synergy_scheduled_posts_${business?.id || 'biz-crosstech'}`;
-        const existing = JSON.parse(localStorage.getItem(key) || '[]');
-        const newPost = {
-          id: postId,
-          title: 'Code-Compiled Multi-Slide Carousel',
-          caption: publishCaption,
-          platforms: publishTargetPlatforms,
-          scheduledFor: scheduledIso,
-          status: immediate ? 'published' : 'scheduled',
-          slideCount: compiledImages.length || codeSlides.length,
-          previewUrl: compiledImages[0] || null,
-          slides: compiledImages,
-          createdAt: new Date().toISOString(),
-        };
-        localStorage.setItem(key, JSON.stringify([newPost, ...existing.filter((p: any) => p.id !== postId)]));
       }
 
-      setPublishSuccessMsg(
-        immediate
-          ? `🎉 Carousel dispatched immediately to ${publishTargetPlatforms.join(', ').toUpperCase()}!`
-          : `✅ Carousel scheduled for ${new Date(publishDate).toLocaleString()} across ${publishTargetPlatforms.join(', ').toUpperCase()}!`
-      );
+      // SCHEDULED MODE
+      if (!immediate) {
+        saveLocalEntry('scheduled');
 
+        if (targetsInstagram && hasExtension) {
+          window.postMessage(
+            {
+              source: 'SYNERGY_WEB_STUDIO',
+              type: 'SCHEDULE_POST',
+              payload: {
+                id: postId,
+                title: postTitle,
+                slides: slidesToPublish,
+                caption: publishCaption,
+                scheduledFor: scheduledIso,
+                stealthMode: true,
+              },
+            },
+            '*'
+          );
+          setPublishLogs((prev) => [
+            ...prev,
+            '⏰ Registered scheduled alarm in Synergy Social Assistant Chrome Extension.',
+          ]);
+        }
+
+        setIsScheduling(false);
+        setTopbarLoading(false);
+        setPublishSuccessMsg(
+          `✅ Carousel scheduled for ${scheduledDateObj.toLocaleString()} across ${publishTargetPlatforms.join(', ').toUpperCase()}!`
+        );
+        setTimeout(() => {
+          setPublishSuccessMsg(null);
+          setPublishLogs([]);
+          setIsPublishModalOpen(false);
+        }, 2500);
+        return;
+      }
+
+      // IMMEDIATE MODE -> Dispatch via Chrome Extension (or Bridge/Playwright fallback)
+      if (targetsInstagram) {
+        if (hasExtension) {
+          activeDispatchPostIdRef.current = postId;
+          saveLocalEntry('publishing');
+          setPublishLogs((prev) => [
+            ...prev,
+            `🚀 Dispatching ${slidesToPublish.length} slides to Synergy Social Assistant Extension...`,
+          ]);
+
+          window.postMessage(
+            {
+              source: 'SYNERGY_WEB_STUDIO',
+              type: 'PUBLISH_INSTAGRAM',
+              payload: {
+                id: postId,
+                title: postTitle,
+                slides: slidesToPublish,
+                caption: publishCaption,
+                stealthMode: true,
+              },
+            },
+            '*'
+          );
+          return; // Handled asynchronously by POST_RESULT listener
+        }
+
+        // Extension not detected -> try Local Companion Bridge then Next.js Playwright API
+        saveLocalEntry('publishing');
+        setPublishLogs((prev) => [
+          ...prev,
+          '⚠️ Chrome Extension not detected on this tab. Trying local Playwright runner...',
+        ]);
+
+        let dispatched = false;
+        let lastErr = '';
+
+        for (const endpoint of ['http://127.0.0.1:4545/publish', '/api/instagram']) {
+          try {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                slides: slidesToPublish,
+                caption: publishCaption,
+                headless: false,
+                stealthMode: true,
+              }),
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+              dispatched = true;
+              break;
+            }
+            lastErr = data.error || `Runner failed (${res.status})`;
+          } catch (e: any) {
+            lastErr = e.message || 'Runner unreachable';
+          }
+        }
+
+        if (!dispatched) {
+          saveLocalEntry('failed', { error: lastErr });
+          throw new Error(
+            lastErr ||
+              'Synergy Chrome Extension is not active on this tab. Please install/reload the extension and refresh the page.'
+          );
+        }
+
+        saveLocalEntry('published', { publishedAt: new Date().toISOString() });
+      } else {
+        saveLocalEntry('published', { publishedAt: new Date().toISOString() });
+      }
+
+      setIsScheduling(false);
+      setTopbarLoading(false);
+      setPublishSuccessMsg(
+        `🎉 Carousel dispatched immediately to ${publishTargetPlatforms.join(', ').toUpperCase()}!`
+      );
       setTimeout(() => {
         setPublishSuccessMsg(null);
+        setPublishLogs([]);
         setIsPublishModalOpen(false);
       }, 2500);
-    }, 900);
+    } catch (err: any) {
+      setIsScheduling(false);
+      setTopbarLoading(false);
+      setPublishErrorMsg(err?.message || 'Failed to publish or schedule carousel.');
+    }
   };
 
   return (
@@ -1687,7 +1907,7 @@ export default function ContentStudioPage() {
 
               {/* Schedule Date & Time */}
               <div>
-                <label className="settings-label">Schedule Date &amp; Time (UTC)</label>
+                <label className="settings-label">Schedule Date &amp; Time (Local)</label>
                 <input
                   type="datetime-local"
                   value={publishDate}
@@ -1704,6 +1924,30 @@ export default function ContentStudioPage() {
                   Images Ready
                 </span>
               </div>
+
+              {publishLogs.length > 0 && (
+                <div className="p-3 bg-slate-900 text-emerald-300 font-mono text-[11px] rounded-xl border border-slate-700 space-y-1 max-h-32 overflow-y-auto">
+                  {publishLogs.map((line, i) => (
+                    <div key={i} className="leading-snug">{line}</div>
+                  ))}
+                </div>
+              )}
+
+              {publishErrorMsg && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium space-y-2">
+                  <div>❌ {publishErrorMsg}</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPublishModalOpen(false);
+                      setIsInstagramModalOpen(true);
+                    }}
+                    className="underline font-bold text-rose-900"
+                  >
+                    Open Extension Setup / Verify Flow Integrity →
+                  </button>
+                </div>
+              )}
 
               {/* Status feedback */}
               {publishSuccessMsg && (
