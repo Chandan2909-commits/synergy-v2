@@ -323,43 +323,80 @@ export async function publishToInstagram({
 
     onProgress(`[3/6] 📁 Opening Create dialog and uploading ${imagePaths.length} slide(s)...`);
 
-    // Locate Create Button
-    const createBtn = page.locator(
-      'svg[aria-label="New post"], svg[aria-label="Create"], [aria-label="New post"], [aria-label="Create"], a[href="#"]:has-text("Create")'
-    ).first();
+    // Locate Create Button in sidebar or nav
+    const createBtn = page
+      .locator(
+        'svg[aria-label="New post"], svg[aria-label="Create"], [aria-label="New post"], [aria-label="Create"], a:has-text("Create"), div[role="button"]:has-text("Create")'
+      )
+      .first();
 
-    await createBtn.waitFor({ state: 'visible', timeout: 15000 });
+    await createBtn.waitFor({ state: 'visible', timeout: 20000 });
     await createBtn.click();
-    await sleep(stealthMode ? randomBetween(1500, 2500) : 1000);
+    await sleep(stealthMode ? randomBetween(1200, 2000) : 800);
 
-    // File Chooser
-    const [fileChooser] = await Promise.all([
-      page.waitForEvent('filechooser', { timeout: 15000 }),
-      page.getByRole('button', { name: /Select from computer/i }).first().click(),
-    ]);
+    // Handle modern Instagram "Create" dropdown popover ("Post" / "Live video")
+    const postOption = page
+      .locator('div[role="menuitem"]:has-text("Post"), a:has-text("Post"), span:text-is("Post")')
+      .first();
+    if (await postOption.isVisible({ timeout: 3000 }).catch(() => false)) {
+      onProgress('[3/6] 📋 Selected "Post" from Create dropdown...');
+      await postOption.click();
+      await sleep(stealthMode ? randomBetween(1200, 2000) : 800);
+    }
 
-    // Upload files (single or array of files for carousel)
-    await fileChooser.setFiles(imagePaths);
+    // Upload files via hidden <input type="file"> OR "Select from computer" button
+    const fileInputLocator = page.locator('input[type="file"][accept*="image"], input[type="file"]').first();
+    const hasDirectInput = await fileInputLocator.count().then((c) => c > 0).catch(() => false);
+
+    if (hasDirectInput) {
+      await fileInputLocator.setInputFiles(imagePaths);
+    } else {
+      const selectFromCompBtn = page.getByRole('button', { name: /Select from computer/i }).first();
+      await selectFromCompBtn.waitFor({ state: 'visible', timeout: 15000 });
+      const [fileChooser] = await Promise.all([
+        page.waitForEvent('filechooser', { timeout: 15000 }),
+        selectFromCompBtn.click(),
+      ]);
+      await fileChooser.setFiles(imagePaths);
+    }
+
     onProgress(`[3/6] Files transferred to Instagram: ${imagePaths.length} image(s). Waiting for render...`);
-    await sleep(stealthMode ? randomBetween(3500, 6000) : 2000);
+    await sleep(stealthMode ? randomBetween(3500, 5500) : 2000);
+
+    // Select Original / 4:5 uncropped aspect ratio so slides are never square-cropped
+    try {
+      const cropBtn = page
+        .locator('svg[aria-label="Select crop"], svg[aria-label="Crop"], button[aria-label*="crop" i]')
+        .first();
+      if (await cropBtn.isVisible({ timeout: 4000 }).catch(() => false)) {
+        await cropBtn.click();
+        await sleep(700);
+        const origOpt = page.locator('button:has-text("Original"), div[role="button"]:has-text("Original"), span:text-is("Original")').first();
+        if (await origOpt.isVisible({ timeout: 2500 }).catch(() => false)) {
+          await origOpt.click();
+          await sleep(800);
+        }
+      }
+    } catch {}
 
     // Check for "Next" button in Crop screen
     onProgress('[4/6] 📐 Navigating Crop settings (Next)...');
-    const nextBtn = page.getByRole('button', { name: /^Next$/i }).first();
+    const createDialog = page.locator('div[role="dialog"]').filter({ hasText: /Create new post|Crop/i }).first();
+    const nextBtn = createDialog.getByRole('button', { name: /^Next$/i }).first();
     await nextBtn.waitFor({ state: 'visible', timeout: 15000 });
     await nextBtn.click();
     await sleep(stealthMode ? randomBetween(2000, 3500) : 1000);
 
     // Check for "Next" button in Filters / Edit screen
     onProgress('[4/6] 🎨 Navigating Filters & Effects (Next)...');
-    const nextBtn2 = page.getByRole('button', { name: /^Next$/i }).first();
+    const nextBtn2 = page.locator('div[role="dialog"]').getByRole('button', { name: /^Next$/i }).first();
     await nextBtn2.waitFor({ state: 'visible', timeout: 15000 });
     await nextBtn2.click();
     await sleep(stealthMode ? randomBetween(2000, 3000) : 1000);
 
     // Write Caption
     onProgress('[5/6] ✍️ Simulating human typing for caption and hashtags...');
-    const captionField = page.locator('div[aria-label="Write a caption..."], [contenteditable="true"]').first();
+    const captionField = page.locator('div[aria-label*="caption" i], div[role="dialog"] [contenteditable="true"]').first();
     await captionField.waitFor({ state: 'visible', timeout: 15000 });
     await captionField.click();
     await sleep(randomBetween(500, 1000));
@@ -367,20 +404,24 @@ export async function publishToInstagram({
     if (stealthMode) {
       // Human-like typing with variable delay and pauses
       for (const char of caption) {
-        await page.keyboard.type(char, { delay: randomBetween(30, 85) });
+        await page.keyboard.type(char, { delay: randomBetween(25, 70) });
         if (char === '.' || char === '\n' || char === '#') {
-          await sleep(randomBetween(150, 300));
+          await sleep(randomBetween(120, 260));
         }
       }
     } else {
       await captionField.fill(caption);
     }
 
-    await sleep(stealthMode ? randomBetween(2500, 4500) : 1000);
+    await sleep(stealthMode ? randomBetween(2000, 3500) : 1000);
 
-    // Click Share
+    // Click Share (Strictly inside the Create Post modal header — never feed DM Share)
     onProgress('[6/6] 🚀 Submitting post to Instagram (Clicking Share)...');
-    const shareBtn = page.getByRole('button', { name: /^Share$/i }).first();
+    const postDialog = page
+      .locator('div[role="dialog"]')
+      .filter({ has: page.locator('div[aria-label*="caption" i], [contenteditable="true"]') })
+      .first();
+    const shareBtn = postDialog.locator('div[role="button"]:text-is("Share"), button:text-is("Share")').first();
     await shareBtn.waitFor({ state: 'visible', timeout: 10000 });
     await shareBtn.click();
 

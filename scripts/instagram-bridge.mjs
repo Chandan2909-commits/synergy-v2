@@ -63,9 +63,14 @@ async function processScheduledQueue() {
   const queue = getScheduledPosts();
   const now = Date.now();
 
-  // Find posts that are due and not yet executed
+  // Find posts that are due for the Playwright bridge (skip jobs owned by Chrome Extension)
   const duePosts = queue
-    .filter((p) => p.status === 'scheduled' && new Date(p.scheduledFor).getTime() <= now)
+    .filter(
+      (p) =>
+        p.status === 'scheduled' &&
+        p.runner !== 'extension' &&
+        new Date(p.scheduledFor).getTime() <= now
+    )
     .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime());
 
   if (duePosts.length === 0) return;
@@ -189,7 +194,16 @@ const server = http.createServer(async (req, res) => {
     req.on('end', () => {
       try {
         const body = JSON.parse(rawBody || '{}');
-        const { id, title, slides = [], caption = '', scheduledFor, platforms = ['instagram'] } = body;
+        const {
+          id,
+          title,
+          slides = [],
+          caption = '',
+          scheduledFor,
+          platforms = ['instagram'],
+          runner = 'playwright',
+          status = 'scheduled',
+        } = body;
 
         if (!slides || slides.length === 0) {
           sendJson(res, 400, { success: false, error: 'At least one slide image is required.' });
@@ -221,7 +235,8 @@ const server = http.createServer(async (req, res) => {
           slidePaths,
           caption,
           scheduledFor,
-          status: 'scheduled',
+          status,
+          runner,
           platform: 'instagram',
           platforms,
           createdAt: new Date().toISOString(),

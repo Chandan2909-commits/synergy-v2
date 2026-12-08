@@ -1033,7 +1033,7 @@ export default function TemplatesPage() {
         );
       };
 
-      // Sync with server & local companion bridge
+      // Sync with server storage (tagged with runner & initial status so Playwright bridge won't hijack Extension jobs)
       if (targetsInstagram) {
         fetch('/api/instagram/schedule', {
           method: 'POST',
@@ -1045,21 +1045,27 @@ export default function TemplatesPage() {
             caption: publishCaption,
             scheduledFor: scheduledIso,
             platforms: publishPlatforms,
+            status: immediate ? 'publishing' : 'scheduled',
+            runner: hasExtension ? 'extension' : 'playwright',
           }),
         }).catch(() => {});
 
-        fetch('http://127.0.0.1:4545/schedule', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: postId,
-            title: postTitle,
-            slides: slidesToPublish,
-            caption: publishCaption,
-            scheduledFor: scheduledIso,
-            platforms: publishPlatforms,
-          }),
-        }).catch(() => {});
+        // Only queue onto Playwright companion bridge when Extension is NOT active and post is scheduled
+        if (!hasExtension && !immediate) {
+          fetch('http://127.0.0.1:4545/schedule', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: postId,
+              title: postTitle,
+              slides: slidesToPublish,
+              caption: publishCaption,
+              scheduledFor: scheduledIso,
+              platforms: publishPlatforms,
+              runner: 'playwright',
+            }),
+          }).catch(() => {});
+        }
       }
 
       // SCHEDULED MODE

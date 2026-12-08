@@ -540,6 +540,8 @@ export function InstagramAutomationModal({
     ]);
 
     try {
+      const useExtensionRunner = activeMode === 'extension' && extensionDetected;
+
       // 1. Post to Server/API route
       const apiRes = await fetch('/api/instagram/schedule', {
         method: 'POST',
@@ -551,6 +553,7 @@ export function InstagramAutomationModal({
           caption,
           scheduledFor: scheduledIso,
           platforms: ['instagram'],
+          runner: useExtensionRunner ? 'extension' : 'playwright',
         }),
       });
       const apiData = await apiRes.json();
@@ -558,8 +561,8 @@ export function InstagramAutomationModal({
         console.warn('[Schedule API notice]', apiData.error);
       }
 
-      // 2. If Bridge is connected, forward to bridge scheduler
-      if (bridgeConnected) {
+      // 2. If Extension is not used and Bridge is connected, forward to bridge scheduler
+      if (!useExtensionRunner && bridgeConnected) {
         try {
           await fetch('http://127.0.0.1:4545/schedule', {
             method: 'POST',
@@ -571,6 +574,7 @@ export function InstagramAutomationModal({
               caption,
               scheduledFor: scheduledIso,
               platforms: ['instagram'],
+              runner: 'playwright',
             }),
           });
           setLogs((prev) => [...prev, '⚡ Queued to Local Companion Bridge 10s worker.']);

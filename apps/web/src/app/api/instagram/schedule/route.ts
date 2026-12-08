@@ -26,7 +26,16 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { id, title, slides = [], caption = '', scheduledFor, platforms = ['instagram'] } = body;
+    const {
+      id,
+      title,
+      slides = [],
+      caption = '',
+      scheduledFor,
+      platforms = ['instagram'],
+      status = 'scheduled',
+      runner = 'extension',
+    } = body;
 
     if (!slides || slides.length === 0) {
       return NextResponse.json(
@@ -70,7 +79,8 @@ export async function POST(req: Request) {
       slidePaths, // Local paths for Playwright execution
       caption,
       scheduledFor,
-      status: 'scheduled' as const,
+      status: status as 'scheduled' | 'publishing' | 'published' | 'failed',
+      runner,
       platform: 'instagram',
       platforms,
       createdAt: new Date().toISOString(),
