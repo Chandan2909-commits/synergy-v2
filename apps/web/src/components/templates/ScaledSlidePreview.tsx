@@ -1,34 +1,60 @@
 'use client';
 
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { extractSlideDimensions, scopeSlideHtml } from '@/lib/carouselTemplates';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { extractSlideDimensions } from '@/lib/carouselTemplates';
 
 interface ScaledSlidePreviewProps {
   html: string;
   maxHeight?: number;
   className?: string;
   showDimensionBadge?: boolean;
+  compileKey?: number;
 }
 
+/**
+ * Renders any custom or built-in HTML+CSS slide inside an isolated iframe
+ * scaled proportionally to fit cleanly inside its pane with 1:1 raster parity.
+ */
 export const ScaledSlidePreview: React.FC<ScaledSlidePreviewProps> = ({
   html,
   maxHeight = 480,
   className = '',
   showDimensionBadge = false,
+  compileKey = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const rawId = useId();
-  const scopeClass = useMemo(
-    () => `synergy-prev-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`,
-    [rawId]
-  );
   const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
     width: 420,
     height: maxHeight,
   });
 
   const dims = extractSlideDimensions(html);
-  const scopedHtml = useMemo(() => scopeSlideHtml(html, scopeClass), [html, scopeClass]);
+
+  const srcDoc = useMemo(() => {
+    const trimmed = (html || '').trim();
+    const isFullDoc = /<!DOCTYPE|<html[\s>]/i.test(trimmed);
+    if (isFullDoc) {
+      return trimmed;
+    }
+    return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: ${dims.width}px;
+    height: ${dims.height}px;
+    overflow: hidden;
+    background: transparent;
+  }
+</style>
+</head>
+<body>${trimmed}</body>
+</html>`;
+  }, [html, dims.width, dims.height]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -47,7 +73,7 @@ export const ScaledSlidePreview: React.FC<ScaledSlidePreviewProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const pad = 24;
+  const pad = 28;
   const availW = Math.max(120, boxSize.width - pad);
   const availH = Math.max(120, boxSize.height - pad);
   const scale = Math.min(1, availW / dims.width, availH / dims.height);
@@ -68,17 +94,24 @@ export const ScaledSlidePreview: React.FC<ScaledSlidePreviewProps> = ({
           position: 'relative',
           flexShrink: 0,
         }}
-        className="rounded-2xl shadow-2xl"
+        className="rounded-2xl shadow-2xl overflow-hidden"
       >
-        <div
+        <iframe
+          key={compileKey}
+          title="Slide Live Preview"
+          srcDoc={srcDoc}
+          scrolling="no"
+          sandbox="allow-same-origin"
           style={{
             width: `${dims.width}px`,
             height: `${dims.height}px`,
+            border: 'none',
+            display: 'block',
+            background: 'transparent',
             transform: `scale(${scale})`,
             transformOrigin: 'top left',
             pointerEvents: 'none',
           }}
-          dangerouslySetInnerHTML={{ __html: scopedHtml }}
         />
       </div>
 
@@ -129,7 +162,7 @@ export const ScaledImagePreview: React.FC<ScaledImagePreviewProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const pad = 24;
+  const pad = 28;
   const availW = Math.max(120, boxSize.width - pad);
   const availH = Math.max(120, boxSize.height - pad);
   const scale = Math.min(1, availW / width, availH / height);

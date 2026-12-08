@@ -595,7 +595,7 @@ export function buildPlaceholderTemplateHtml(
     height: 34px;
     border-radius: 9999px;
     object-fit: cover;
-    border: 2px solid ${accent};
+    border: 2px solid {{accent}};
     flex-shrink: 0;
   }
   .author-avatar[src=""] {
@@ -621,7 +621,7 @@ export function buildPlaceholderTemplateHtml(
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: ${accent};
+    color: {{accent}};
     background: ${theme.tagBg};
     padding: 5px 12px;
     border-radius: 9999px;
@@ -636,7 +636,7 @@ export function buildPlaceholderTemplateHtml(
     font-family: 'Montserrat', sans-serif;
     font-size: 46px;
     font-weight: 900;
-    color: ${accent};
+    color: {{accent}};
     line-height: 1;
     margin: 6px 0 2px 0;
     letter-spacing: -0.03em;
@@ -671,7 +671,7 @@ export function buildPlaceholderTemplateHtml(
   }
   .badge-number {
     font-family: monospace;
-    color: ${accent};
+    color: {{accent}};
     background: ${theme.tagBg};
     padding: 3px 8px;
     border-radius: 6px;
@@ -701,10 +701,24 @@ export function buildPlaceholderTemplateHtml(
 }
 
 export function splitHtmlAndCss(rawHtml: string): { css: string; markup: string } {
-  const styleMatch = rawHtml.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
-  const css = styleMatch ? styleMatch[1].trim() : '';
-  const markup = rawHtml.replace(/<style[^>]*>[\s\S]*?<\/style>/i, '').trim();
-  return { css, markup };
+  const styles: string[] = [];
+  const styleRegex = /<style[^>]*>([\s\S]*?)<\/style>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = styleRegex.exec(rawHtml)) !== null) {
+    if (m[1].trim()) styles.push(m[1].trim());
+  }
+  let markup = rawHtml.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '').trim();
+  // Unwrap full HTML document tags if the user pasted a complete <html>...<body> doc
+  const bodyMatch = markup.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  if (bodyMatch) {
+    markup = bodyMatch[1].trim();
+  } else {
+    markup = markup
+      .replace(/<!DOCTYPE[^>]*>/gi, '')
+      .replace(/<\/?(?:html|head|body)[^>]*>/gi, '')
+      .trim();
+  }
+  return { css: styles.join('\n\n'), markup };
 }
 
 export function combineHtmlAndCss(css: string, markup: string): string {
@@ -720,9 +734,9 @@ export function applyCanvasDimensionsToCss(
   height: number
 ): string {
   if (!css || !css.trim()) return css;
-  return css.replace(
-    /(\.(?:carousel-slide|slide)\s*\{[^}]*?\})/i,
-    (block) => {
+  const targetPattern = /(\.(?:carousel-slide|slide)\s*\{[^}]*?\})/i;
+  if (targetPattern.test(css)) {
+    return css.replace(targetPattern, (block) => {
       let next = block;
       if (/width\s*:\s*\d+px/i.test(next)) {
         next = next.replace(/width\s*:\s*\d+px/gi, `width: ${width}px`);
@@ -735,8 +749,23 @@ export function applyCanvasDimensionsToCss(
         next = next.replace('{', `{\n  height: ${height}px;`);
       }
       return next;
+    });
+  }
+
+  // Otherwise update the first CSS rule block whose dimensions are >= 100px
+  let updated = false;
+  return css.replace(/([^{}]+\{[^}]*?\})/g, (block) => {
+    if (updated) return block;
+    const wm = block.match(/width\s*:\s*(\d+)px/i);
+    const hm = block.match(/height\s*:\s*(\d+)px/i);
+    if (wm && hm && parseInt(wm[1], 10) >= 100 && parseInt(hm[1], 10) >= 100) {
+      updated = true;
+      return block
+        .replace(/width\s*:\s*\d+px/i, `width: ${width}px`)
+        .replace(/height\s*:\s*\d+px/i, `height: ${height}px`);
     }
-  );
+    return block;
+  });
 }
 
 export function applyCanvasDimensionsToHtml(
@@ -1138,10 +1167,26 @@ export const extractSlideDimensions = (html: string) => {
     html.match(/\.carousel-slide\s*\{([^}]+)\}/i) ||
     html.match(/\.slide\s*\{([^}]+)\}/i) ||
     html.match(/body\s*\{([^}]+)\}/i);
-  const cssScope = slideRuleMatch ? slideRuleMatch[1] : html;
 
-  const widthMatch = cssScope.match(/width:\s*(\d+)px/i) || html.match(/width:\s*(\d+)px/i);
-  const heightMatch = cssScope.match(/height:\s*(\d+)px/i) || html.match(/height:\s*(\d+)px/i);
+  let cssScope = slideRuleMatch ? slideRuleMatch[1] : '';
+
+  // Fallback: inspect CSS blocks for any root container rule with width & height >= 100px
+  if (!cssScope) {
+    const blockRegex = /\{([^}]+)\}/g;
+    let m: RegExpExecArray | null;
+    while ((m = blockRegex.exec(html)) !== null) {
+      const wm = m[1].match(/width\s*:\s*(\d+)px/i);
+      const hm = m[1].match(/height\s*:\s*(\d+)px/i);
+      if (wm && hm && parseInt(wm[1], 10) >= 100 && parseInt(hm[1], 10) >= 100) {
+        cssScope = m[1];
+        break;
+      }
+    }
+  }
+
+  const scope = cssScope || html;
+  const widthMatch = scope.match(/width\s*:\s*(\d+)px/i) || html.match(/width\s*:\s*(\d+)px/i);
+  const heightMatch = scope.match(/height\s*:\s*(\d+)px/i) || html.match(/height\s*:\s*(\d+)px/i);
 
   const width = widthMatch && parseInt(widthMatch[1], 10) >= 100 ? parseInt(widthMatch[1], 10) : 360;
   const height = heightMatch && parseInt(heightMatch[1], 10) >= 100 ? parseInt(heightMatch[1], 10) : 450;

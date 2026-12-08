@@ -32,6 +32,7 @@ import {
   Maximize2,
   Wand2,
   Pencil,
+  RefreshCw,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { InstagramAutomationModal } from '@/components/instagram/InstagramAutomationModal';
@@ -103,6 +104,7 @@ export default function TemplatesPage() {
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
   const [isRawHtmlMode, setIsRawHtmlMode] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'preview' | 'compiled'>('preview');
+  const [previewCompileKey, setPreviewCompileKey] = useState<number>(0);
 
   // Canvas Dimensions & Design Lock
   const [canvasPreset, setCanvasPreset] = useState<CanvasAspectKey>('4:5');
@@ -249,12 +251,12 @@ export default function TemplatesPage() {
   const renderCompiledSlideHtml = useCallback(
     (slide: InhouseTemplateSlide): string => {
       const raw = getPlaceholderCodeForSlide(slide);
-      const sizedRaw = applyCanvasDimensionsToHtml(raw, canvasWidth, canvasHeight);
+      const dims = extractSlideDimensions(raw);
       return generateTemplateSlideHtml(slide, currentTemplate.themeStyle, templateAccentColor, {
-        templateHtml: sizedRaw,
+        templateHtml: raw,
         authorProfile,
-        width: canvasWidth,
-        height: canvasHeight,
+        width: dims.width || canvasWidth,
+        height: dims.height || canvasHeight,
         includeAuthorHeader: showAuthorHeader,
       });
     },
@@ -818,7 +820,8 @@ export default function TemplatesPage() {
       setCompiledImages(images);
       setActiveCompiledIdx(0);
       setActiveTab('compiled');
-      showToast(`✅ Successfully compiled ${images.length} slides (${canvasWidth}×${canvasHeight} @2x)!`);
+      const firstDims = extractSlideDimensions(renderCompiledSlideHtml(templateSlides[0]));
+      showToast(`✅ Successfully compiled ${images.length} slides (${firstDims.width}×${firstDims.height} @2x)!`);
       return images;
     } catch (err: any) {
       console.error('Template compilation failed:', err);
@@ -828,6 +831,23 @@ export default function TemplatesPage() {
       setTopbarLoading(false);
     }
   };
+
+  // Manual Recompile handler for Live Preview & Compiled Images
+  const handleManualRecompile = useCallback(async () => {
+    const raw = getPlaceholderCodeForSlide(currentSlide);
+    const dims = extractSlideDimensions(raw);
+    if (dims.width !== canvasWidth || dims.height !== canvasHeight) {
+      setCanvasWidth(dims.width);
+      setCanvasHeight(dims.height);
+    }
+    setPreviewCompileKey((k) => k + 1);
+    if (activeTab === 'compiled') {
+      await handleCompileSlides();
+    } else {
+      showToast(`🔄 Recompiled preview (${dims.width}×${dims.height}px)!`);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [getPlaceholderCodeForSlide, currentSlide, canvasWidth, canvasHeight, activeTab]);
 
   // Open Publishing Modal
   const handleOpenPublishModal = async () => {
@@ -969,11 +989,8 @@ export default function TemplatesPage() {
 
   // Active slide's compiled HTML for Live Preview & Raw HTML editing
   const activeCompiledPreviewHtml = renderCompiledSlideHtml(currentSlide);
-  const activeRawPlaceholderHtml = applyCanvasDimensionsToHtml(
-    getPlaceholderCodeForSlide(currentSlide),
-    canvasWidth,
-    canvasHeight
-  );
+  const activeRawPlaceholderHtml = getPlaceholderCodeForSlide(currentSlide);
+  const liveCanvasDims = extractSlideDimensions(activeCompiledPreviewHtml);
 
   return (
     <div className="animate-page-enter space-y-6">
@@ -1969,6 +1986,14 @@ export default function TemplatesPage() {
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
+                        onClick={handleManualRecompile}
+                        className="text-emerald-600 hover:text-emerald-800 font-bold flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Recompile Preview</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleApplyHtmlToAllSlides}
                         className="text-blue-600 hover:text-blue-800 font-semibold"
                       >
@@ -2024,7 +2049,7 @@ export default function TemplatesPage() {
                     rows={15}
                     value={activeRawPlaceholderHtml}
                     onChange={(e) => handleUpdateField('customHtml', e.target.value)}
-                    className="w-full p-4 bg-slate-900 text-emerald-400 font-mono text-xs rounded-xl outline-none border border-slate-700 focus:border-blue-500 leading-relaxed resize-y shadow-inner"
+                    className="w-full p-4 !bg-slate-900 !text-emerald-400 font-mono text-xs rounded-xl outline-none !border-slate-700 focus:!border-blue-500 leading-relaxed resize-y shadow-inner"
                     placeholder="<style>...</style><div class='carousel-slide'>...{{headline}}...</div>"
                   />
                   <p className="text-[11px] text-slate-500">
@@ -2100,9 +2125,21 @@ export default function TemplatesPage() {
                   </button>
                 </div>
 
-                <span className="text-[11px] font-mono font-bold text-slate-500">
-                  Slide {activeSlideIdx + 1} of {templateSlides.length}
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleManualRecompile}
+                    disabled={isCompiling}
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 flex items-center gap-1 transition-all disabled:opacity-50"
+                    title="Manually recompile HTML/CSS & variables into preview"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isCompiling ? 'animate-spin' : ''}`} />
+                    <span>Recompile</span>
+                  </button>
+                  <span className="text-[11px] font-mono font-bold text-slate-500">
+                    Slide {activeSlideIdx + 1}/{templateSlides.length}
+                  </span>
+                </div>
               </div>
 
               {/* Viewport: Scaled Live Real-Time Preview */}
@@ -2112,6 +2149,7 @@ export default function TemplatesPage() {
                     html={activeCompiledPreviewHtml}
                     maxHeight={500}
                     showDimensionBadge
+                    compileKey={previewCompileKey}
                   />
 
                   {/* Navigation Arrows */}
@@ -2164,8 +2202,8 @@ export default function TemplatesPage() {
                       <ScaledImagePreview
                         src={compiledImages[activeCompiledIdx]}
                         alt={`Compiled Slide ${activeCompiledIdx + 1}`}
-                        width={canvasWidth}
-                        height={canvasHeight}
+                        width={liveCanvasDims.width}
+                        height={liveCanvasDims.height}
                         maxHeight={460}
                       />
 

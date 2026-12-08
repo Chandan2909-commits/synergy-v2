@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Save, Sparkles, Layout, Code2, Palette } from 'lucide-react';
+import { X, Save, Sparkles, Layout, Code2, Palette, RefreshCw } from 'lucide-react';
 import {
   CANVAS_PRESETS,
   CanvasAspectKey,
@@ -13,6 +13,7 @@ import {
   buildPlaceholderTemplateHtml,
   combineHtmlAndCss,
   compileTemplateWithVariables,
+  extractSlideDimensions,
   splitHtmlAndCss,
 } from '@/lib/carouselTemplates';
 import { ScaledSlidePreview } from './ScaledSlidePreview';
@@ -58,6 +59,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   const [cssCode, setCssCode] = useState<string>('');
   const [htmlCode, setHtmlCode] = useState<string>('');
   const [codeTab, setCodeTab] = useState<'html' | 'css'>('html');
+  const [compileNonce, setCompileNonce] = useState<number>(0);
+  const [justRecompiled, setJustRecompiled] = useState<boolean>(false);
   const htmlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cssTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -157,6 +160,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   };
 
   const combinedRawTemplate = combineHtmlAndCss(cssCode, htmlCode);
+  const detectedDims = extractSlideDimensions(combinedRawTemplate);
   const compiledPreviewHtml = compileTemplateWithVariables(
     combinedRawTemplate,
     SAMPLE_PREVIEW_SLIDE,
@@ -167,6 +171,20 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     },
     accentColor
   );
+
+  const handleRecompilePreview = () => {
+    const parsed = splitHtmlAndCss(combineHtmlAndCss(cssCode, htmlCode));
+    if (parsed.css !== cssCode || parsed.markup !== htmlCode) {
+      setCssCode(parsed.css);
+      setHtmlCode(parsed.markup);
+    }
+    const nextDims = extractSlideDimensions(combineHtmlAndCss(parsed.css, parsed.markup));
+    setCanvasWidth(nextDims.width);
+    setCanvasHeight(nextDims.height);
+    setCompileNonce((n) => n + 1);
+    setJustRecompiled(true);
+    setTimeout(() => setJustRecompiled(false), 1800);
+  };
 
   const handleSave = () => {
     const templateId =
@@ -235,8 +253,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       slides: slidesToSave,
       isCustom: true,
       canvasPreset,
-      canvasWidth,
-      canvasHeight,
+      canvasWidth: detectedDims.width,
+      canvasHeight: detectedDims.height,
       htmlTemplate: combinedRawTemplate,
       showAuthorHeader: includeAuthor,
       createdAt: initialTemplate?.createdAt || new Date().toISOString(),
@@ -444,7 +462,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                 rows={12}
                 value={htmlCode}
                 onChange={(e) => setHtmlCode(e.target.value)}
-                className="w-full p-3.5 bg-slate-900 text-emerald-400 font-mono text-xs rounded-xl border border-slate-700 focus:border-blue-500 outline-none leading-relaxed resize-y"
+                className="w-full p-3.5 !bg-slate-900 !text-emerald-400 font-mono text-xs rounded-xl !border-slate-700 focus:!border-blue-500 outline-none leading-relaxed resize-y"
                 placeholder='<div class="carousel-slide">...</div>'
               />
             ) : (
@@ -453,7 +471,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                 rows={12}
                 value={cssCode}
                 onChange={(e) => setCssCode(e.target.value)}
-                className="w-full p-3.5 bg-slate-900 text-sky-300 font-mono text-xs rounded-xl border border-slate-700 focus:border-blue-500 outline-none leading-relaxed resize-y"
+                className="w-full p-3.5 !bg-slate-900 !text-sky-300 font-mono text-xs rounded-xl !border-slate-700 focus:!border-blue-500 outline-none leading-relaxed resize-y"
                 placeholder=".carousel-slide { width: 360px; height: 450px; ... }"
               />
             )}
@@ -461,20 +479,36 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
 
           {/* Right: Live Scaled Preview */}
           <div className="col-span-12 lg:col-span-5 flex flex-col space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-purple-600" />
                 <span>Live Template Preview</span>
               </span>
-              <span className="text-[11px] font-mono font-semibold text-slate-500">
-                {canvasWidth} × {canvasHeight}px
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono font-semibold text-slate-500">
+                  {detectedDims.width} × {detectedDims.height}px
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRecompilePreview}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1 transition-all ${
+                    justRecompiled
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                  }`}
+                  title="Force recompile HTML, CSS & dimensions into Live Preview"
+                >
+                  <RefreshCw className={`w-3 h-3 ${justRecompiled ? 'animate-spin' : ''}`} />
+                  <span>{justRecompiled ? 'Recompiled!' : 'Recompile'}</span>
+                </button>
+              </div>
             </div>
 
             <ScaledSlidePreview
               html={compiledPreviewHtml}
               maxHeight={460}
               showDimensionBadge
+              compileKey={compileNonce}
             />
 
             <p className="text-[11px] text-slate-500 leading-relaxed">

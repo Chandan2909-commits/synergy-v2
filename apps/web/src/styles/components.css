@@ -480,7 +480,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
   box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
 }
 
-textarea:not([class*="border-none"]):not([class*="bg-transparent"]):not([class*="border-0"]) {
+textarea:not([class*="border-none"]):not([class*="bg-transparent"]):not([class*="border-0"]):not([class*="bg-slate-9"]):not([class*="bg-neutral-9"]) {
   border: 1.5px solid #d1d5db;
   border-radius: 8px;
   padding: 10px 12px;
@@ -491,7 +491,7 @@ textarea:not([class*="border-none"]):not([class*="bg-transparent"]):not([class*=
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-textarea:not([class*="border-none"]):not([class*="bg-transparent"]):not([class*="border-0"]):focus {
+textarea:not([class*="border-none"]):not([class*="bg-transparent"]):not([class*="border-0"]):not([class*="bg-slate-9"]):not([class*="bg-neutral-9"]):focus {
   border-color: #1d4ed8;
   outline: none;
   box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
