@@ -506,8 +506,17 @@ export async function POST(req: Request) {
         );
         const data = await safeJson(res);
         if (!res.ok || data.error || !data.id) {
+          const errMsg = data?.error?.message || '';
+          if (errMsg.toLowerCase().includes('permission') || data?.error?.code === 283) {
+            return NextResponse.json({
+              success: true,
+              postId: '',
+              warning: true,
+              message: `Skipped demo Page post (token lacks ${errMsg.includes('pages_read_engagement') ? 'pages_read_engagement' : 'required'} permission).`,
+            });
+          }
           return fail(
-            data?.error?.message || `Facebook test post failed (HTTP ${res.status})`,
+            errMsg || `Facebook test post failed (HTTP ${res.status})`,
             res.status,
             `https://graph.facebook.com/v20.0/${resolved.pageId}/feed`,
             data
