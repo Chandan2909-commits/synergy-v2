@@ -470,19 +470,19 @@ export async function POST(req: Request) {
         }
         return NextResponse.json({
           success: true,
-          accountId: resolved.pageId || data.id,
+          accountId: resolved.resolvedFromUserToken ? resolved.pageId : cleanPageId,
           username: data.name,
-          message: `Authenticated Facebook ${resolved.pageId ? 'Page' : 'Account'} (${data.name || data.id})`,
+          message: `Authenticated Facebook ${resolved.resolvedFromUserToken || cleanPageId ? 'Page' : 'User'} (${data.name || data.id})`,
         });
       }
 
       if (action === 'create_post') {
         const resolved = await resolveFacebookPage(accessToken, cleanPageId);
-        if (!resolved.pageId) {
+        if (!resolved.pageId || (!resolved.resolvedFromUserToken && !cleanPageId)) {
           return NextResponse.json({
             success: true,
             postId: '',
-            message: 'Facebook token verified (no Facebook Page ID found, skipped demo Page post).',
+            message: 'Facebook token verified (no Facebook Page ID found — skipped demo Page post).',
           });
         }
         const res = await fetch(
