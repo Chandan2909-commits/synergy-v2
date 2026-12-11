@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     const postId = body.postId ? String(body.postId) : '';
     const accountId = body.accountId ? String(body.accountId) : String(creds.accountId || '');
 
-    const accessToken = String(creds.accessToken || '').trim();
+    const accessToken = String(creds.accessToken || '').trim().replace(/^["']|["']$/g, '');
     if (!accessToken) {
       return NextResponse.json(
         { success: false, error: `Access Token is required to verify ${platform}.` },
@@ -349,19 +349,25 @@ export async function POST(req: Request) {
     }
 
     // -------------------------------------------------------------------------
-    // 4. INSTAGRAM (Meta Graph API v20.0)
+    // 4. INSTAGRAM (Supports both IGAA... Instagram Login & EAA... Facebook Graph)
     // -------------------------------------------------------------------------
     if (platform === 'instagram') {
       const cleanAccountId = accountId.trim();
+      const isIgLoginToken = accessToken.startsWith('IG');
+
       if (action === 'auth') {
-        const endpoint = cleanAccountId
-          ? `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanAccountId)}?fields=id,username,name&access_token=${encodeURIComponent(accessToken)}`
-          : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
+        const endpoint = isIgLoginToken
+          ? `https://graph.instagram.com/v20.0/me?fields=user_id,username,name,account_type&access_token=${encodeURIComponent(accessToken)}`
+          : cleanAccountId
+            ? `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanAccountId)}?fields=id,username,name&access_token=${encodeURIComponent(accessToken)}`
+            : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
+
         const res = await fetch(endpoint);
         const data = await safeJson(res);
-        if (!res.ok || data.error || !data.id) {
+        const resolvedId = data.user_id || data.id;
+        if (!res.ok || data.error || !resolvedId) {
           return fail(
-            data?.error?.message || `Instagram Graph auth failed (HTTP ${res.status})`,
+            data?.error?.message || `Instagram auth failed (HTTP ${res.status})`,
             res.status,
             endpoint.replace(accessToken, '***'),
             data
@@ -369,9 +375,9 @@ export async function POST(req: Request) {
         }
         return NextResponse.json({
           success: true,
-          accountId: cleanAccountId || data.id,
+          accountId: cleanAccountId || resolvedId,
           username: data.username || data.name,
-          message: `Authenticated Meta/Instagram account ${data.username ? `@${data.username}` : data.name || data.id}`,
+          message: `Authenticated Instagram account ${data.username ? `@${data.username}` : data.name || resolvedId}`,
         });
       }
 
@@ -383,9 +389,9 @@ export async function POST(req: Request) {
             message: 'Access token verified (Business Account ID not provided, skipped quota check).',
           });
         }
-        // Meta IG Graph API requires media (no text-only feed posts), so verify publishing quota/permissions
+        const host = isIgLoginToken ? 'graph.instagram.com' : 'graph.facebook.com';
         const res = await fetch(
-          `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanAccountId)}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(accessToken)}`
+          `https://${host}/v20.0/${encodeURIComponent(cleanAccountId)}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(accessToken)}`
         );
         const data = await safeJson(res);
         if (!res.ok || data.error) {
@@ -393,7 +399,7 @@ export async function POST(req: Request) {
             data?.error?.message ||
               `Instagram publishing permission check failed (HTTP ${res.status})`,
             res.status,
-            `https://graph.facebook.com/v20.0/${cleanAccountId}/content_publishing_limit`,
+            `https://${host}/v20.0/${cleanAccountId}/content_publishing_limit`,
             data
           );
         }
