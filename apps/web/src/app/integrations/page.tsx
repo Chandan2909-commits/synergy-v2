@@ -47,6 +47,7 @@ export default function IntegrationsPage() {
     >
   >({});
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [copiedLogs, setCopiedLogs] = useState<Record<string, boolean>>({});
 
   // Platform Credentials and State
   const [platforms, setPlatforms] = useState({
@@ -289,18 +290,34 @@ export default function IntegrationsPage() {
           <div className="flex items-center gap-2 shrink-0">
             <span className="font-mono">{progress.percent}%</span>
             {progress.logs && progress.logs.length > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setExpandedLogs((prev) => ({
-                    ...prev,
-                    [platformKey]: !prev[platformKey],
-                  }))
-                }
-                className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px] font-medium transition-colors"
-              >
-                {isExpanded ? 'Hide Logs' : 'Expand Logs'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(progress.logs!.join('\n'));
+                    setCopiedLogs((prev) => ({ ...prev, [platformKey]: true }));
+                    setTimeout(
+                      () => setCopiedLogs((prev) => ({ ...prev, [platformKey]: false })),
+                      1800
+                    );
+                  }}
+                  className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px] font-medium transition-colors"
+                >
+                  {copiedLogs[platformKey] ? 'Copied!' : 'Copy Logs'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedLogs((prev) => ({
+                      ...prev,
+                      [platformKey]: !prev[platformKey],
+                    }))
+                  }
+                  className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px] font-medium transition-colors"
+                >
+                  {isExpanded ? 'Hide Logs' : 'Expand Logs'}
+                </button>
+              </>
             )}
           </div>
         </div>
