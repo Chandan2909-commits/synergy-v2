@@ -34,8 +34,13 @@ import {
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { InstagramAutomationModal } from '@/components/instagram/InstagramAutomationModal';
+import { ExtensionDownloadModal } from '@/components/instagram/ExtensionDownloadModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { SocialPlatform } from '@synergy/types';
+import {
+  checkExtensionHealth,
+  ExtensionHealthResult,
+} from '@/lib/extensionBridge';
 import {
   extractSlideDimensions,
   isValidPngDataUrl,
@@ -937,6 +942,10 @@ export default function ContentStudioPage() {
   const [publishErrorMsg, setPublishErrorMsg] = useState<string | null>(null);
   const [publishLogs, setPublishLogs] = useState<string[]>([]);
   const activeDispatchPostIdRef = useRef<string | null>(null);
+  const dispatchAckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [extensionDownloadOpen, setExtensionDownloadOpen] = useState(false);
+  const [extensionHealth, setExtensionHealth] = useState<ExtensionHealthResult | null>(null);
+  const [pendingPublishImmediate, setPendingPublishImmediate] = useState<boolean | null>(null);
 
   // AI Caption Refinement State
   const [isRefiningCaption, setIsRefiningCaption] = useState(false);
@@ -967,6 +976,12 @@ export default function ContentStudioPage() {
     }
   };
 
+  // Check live extension health whenever Publish Modal opens
+  useEffect(() => {
+    if (!isPublishModalOpen) return;
+    checkExtensionHealth(1200).then((res) => setExtensionHealth(res));
+  }, [isPublishModalOpen]);
+
   // Listen for live progress & final result from Chrome Extension when publishing via Publish Modal
   useEffect(() => {
     const handleExtMsg = (event: MessageEvent) => {
@@ -975,12 +990,32 @@ export default function ContentStudioPage() {
       const activeId = activeDispatchPostIdRef.current;
       if (!activeId) return;
 
+      if (type === 'DISPATCH_ACK') {
+        if (postId && postId !== activeId) return;
+        if (dispatchAckTimerRef.current) {
+          clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = null;
+        }
+        setPublishLogs((prev) => [
+          ...prev.slice(-12),
+          '🔌 Extension Service Worker accepted job. Opening Instagram popup...',
+        ]);
+      }
+
       if (type === 'PROGRESS_UPDATE' && message) {
+        if (dispatchAckTimerRef.current) {
+          clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = null;
+        }
         setPublishLogs((prev) => [...prev.slice(-12), message]);
       }
 
       if (type === 'POST_RESULT') {
         if (postId && postId !== activeId) return;
+        if (dispatchAckTimerRef.current) {
+          clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = null;
+        }
         setIsScheduling(false);
         setTopbarLoading(false);
         activeDispatchPostIdRef.current = null;
@@ -1065,10 +1100,31 @@ export default function ContentStudioPage() {
       }
       const scheduledIso = scheduledDateObj.toISOString();
 
-      const hasExtension =
-        typeof document !== 'undefined' &&
-        Boolean(document.documentElement.getAttribute('data-synergy-extension'));
       const targetsInstagram = publishTargetPlatforms.includes('instagram');
+
+      // Live handshake verification: ensure the correct up-to-date Chrome Extension is installed & responsive
+      let extHealth: ExtensionHealthResult = {
+        installed: false,
+        upToDate: false,
+        version: null,
+        hasInstagramSession: false,
+        reason: 'not_installed',
+      };
+      if (targetsInstagram) {
+        setPublishLogs(['🔍 Verifying Synergy Social Assistant Chrome Extension...']);
+        extHealth = await checkExtensionHealth(1400);
+        setExtensionHealth(extHealth);
+
+        if (!extHealth.installed || !extHealth.upToDate) {
+          setIsScheduling(false);
+          setTopbarLoading(false);
+          setPendingPublishImmediate(immediate);
+          setExtensionDownloadOpen(true);
+          return;
+        }
+      }
+
+      const hasExtension = extHealth.installed && extHealth.upToDate;
 
       const saveLocalEntry = (status: string, extra: Record<string, any> = {}) => {
         if (typeof window === 'undefined') return;
@@ -1174,8 +1230,20 @@ export default function ContentStudioPage() {
           saveLocalEntry('publishing');
           setPublishLogs((prev) => [
             ...prev,
-            `🚀 Dispatching ${slidesToPublish.length} slides to Synergy Social Assistant Extension...`,
+            `🚀 Dispatching ${slidesToPublish.length} slides to Synergy Social Assistant Extension (v${extHealth.version})...`,
           ]);
+
+          if (dispatchAckTimerRef.current) clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = setTimeout(() => {
+            if (activeDispatchPostIdRef.current !== postId) return;
+            activeDispatchPostIdRef.current = null;
+            setIsScheduling(false);
+            setTopbarLoading(false);
+            setPublishErrorMsg(
+              'Extension did not acknowledge dispatch within 4.5s. Please reload Synergy Social Assistant in chrome://extensions and refresh this tab.'
+            );
+            setExtensionDownloadOpen(true);
+          }, 4500);
 
           window.postMessage(
             {
@@ -1931,6 +1999,35 @@ export default function ContentStudioPage() {
                 </span>
               </div>
 
+              {publishTargetPlatforms.includes('instagram') && extensionHealth && (
+                <div
+                  className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                    extensionHealth.upToDate
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold">
+                    <span>
+                      {extensionHealth.upToDate
+                        ? `✅ Synergy Extension v${extensionHealth.version} Ready`
+                        : extensionHealth.reason === 'outdated'
+                        ? `⚠️ Extension Update Needed (v${extensionHealth.version})`
+                        : '⚠️ Chrome Extension Not Detected'}
+                    </span>
+                  </div>
+                  {!extensionHealth.upToDate && (
+                    <button
+                      type="button"
+                      onClick={() => setExtensionDownloadOpen(true)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shrink-0"
+                    >
+                      Install / Update
+                    </button>
+                  )}
+                </div>
+              )}
+
               {publishLogs.length > 0 && (
                 <div className="p-3 bg-slate-900 text-emerald-300 font-mono text-[11px] rounded-xl border border-slate-700 space-y-1 max-h-32 overflow-y-auto">
                   {publishLogs.map((line, i) => (
@@ -1967,7 +2064,13 @@ export default function ContentStudioPage() {
             <div className="flex items-center justify-between pt-3 border-t border-slate-200">
               <button
                 type="button"
-                onClick={() => setIsPublishModalOpen(false)}
+                onClick={() => {
+                  if (dispatchAckTimerRef.current) clearTimeout(dispatchAckTimerRef.current);
+                  activeDispatchPostIdRef.current = null;
+                  setIsScheduling(false);
+                  setTopbarLoading(false);
+                  setIsPublishModalOpen(false);
+                }}
                 className="btn btn-secondary text-xs"
               >
                 Cancel
@@ -2064,6 +2167,21 @@ export default function ContentStudioPage() {
           </div>
         </div>
       )}
+
+      <ExtensionDownloadModal
+        isOpen={extensionDownloadOpen}
+        onClose={() => setExtensionDownloadOpen(false)}
+        health={extensionHealth}
+        onVerifiedReady={(res) => {
+          setExtensionHealth(res);
+          setExtensionDownloadOpen(false);
+          if (pendingPublishImmediate !== null) {
+            const imm = pendingPublishImmediate;
+            setPendingPublishImmediate(null);
+            handlePostOrSchedule(imm);
+          }
+        }}
+      />
 
       {/* Instagram Automation Modal (Playwright Engine) */}
       <InstagramAutomationModal

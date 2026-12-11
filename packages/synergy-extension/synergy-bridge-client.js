@@ -7,7 +7,7 @@
  */
 
 (function () {
-  const EXTENSION_VERSION = '1.1.5';
+  const EXTENSION_VERSION = '1.1.6';
 
   // Mark document element for instant synchronous detection by Synergy Web UI
   document.documentElement.setAttribute('data-synergy-extension', EXTENSION_VERSION);
@@ -24,7 +24,7 @@
   function safeSendMessage(message, callback) {
     try {
       if (!chrome?.runtime?.id) {
-        throw new Error('Extension was updated or reloaded. Please refresh this browser tab (F5) to reconnect.');
+        throw new Error('Extension context invalidated. Please refresh this browser tab (F5) or update the extension.');
       }
       chrome.runtime.sendMessage(message, (response) => {
         if (chrome.runtime.lastError) {
@@ -34,23 +34,23 @@
         if (callback) callback(response, null);
       });
     } catch (err) {
-      if (callback) callback(null, err?.message || 'Extension context invalidated. Refresh the page tab to reconnect.');
+      if (callback) callback(null, err?.message || 'Extension context invalidated. Please refresh this page tab (F5).');
     }
   }
 
-  // Relay messages from Synergy Web App -> Extension Background Service Worker
   window.addEventListener('message', (event) => {
     if (!event.data || event.data.source !== 'SYNERGY_WEB_STUDIO') return;
 
-    const { type, payload } = event.data;
+    const { type, payload, requestId } = event.data;
 
     if (type === 'PING') {
       window.postMessage(
         {
           source: 'SYNERGY_EXTENSION',
           type: 'PONG',
+          requestId,
           version: EXTENSION_VERSION,
-          ready: true,
+          ready: Boolean(chrome?.runtime?.id),
         },
         '*'
       );
@@ -64,8 +64,10 @@
             {
               source: 'SYNERGY_EXTENSION',
               type: 'VERIFY_RESULT',
+              requestId,
               success: false,
-              error: errMsg || 'Failed to verify extension',
+              installed: false,
+              error: errMsg || 'Failed to reach Extension Service Worker',
             },
             '*'
           );
@@ -75,6 +77,7 @@
           {
             source: 'SYNERGY_EXTENSION',
             type: 'VERIFY_RESULT',
+            requestId,
             ...response,
           },
           '*'
@@ -84,14 +87,14 @@
     }
 
     if (type === 'OPEN_LOGIN_WINDOW') {
-      safeSendMessage({ action: 'OPEN_LOGIN_WINDOW' }, (_res, errMsg) => {
-        if (errMsg) {
+      safeSendMessage({ action: 'OPEN_LOGIN_WINDOW' }, (res, errMsg) => {
+        if (errMsg || (res && !res.success)) {
           window.postMessage(
             {
               source: 'SYNERGY_EXTENSION',
               type: 'POST_RESULT',
               success: false,
-              error: errMsg,
+              error: errMsg || res?.error || 'Could not open Instagram window',
             },
             '*'
           );
@@ -101,24 +104,7 @@
     }
 
     if (type === 'SCHEDULE_POST') {
-      safeSendMessage({ action: 'SCHEDULE_POST', payload }, (_res, errMsg) => {
-        if (errMsg) {
-          window.postMessage(
-            {
-              source: 'SYNERGY_EXTENSION',
-              type: 'POST_RESULT',
-              success: false,
-              error: errMsg,
-            },
-            '*'
-          );
-        }
-      });
-      return;
-    }
-
-    if (type === 'TRIGGER_DUE_POST' || type === 'PUBLISH_INSTAGRAM') {
-      safeSendMessage({ action: 'START_INSTAGRAM_POST', payload }, (_res, errMsg) => {
+      safeSendMessage({ action: 'SCHEDULE_POST', payload }, (res, errMsg) => {
         if (errMsg) {
           window.postMessage(
             {
@@ -130,12 +116,51 @@
             },
             '*'
           );
+          return;
         }
+        window.postMessage(
+          {
+            source: 'SYNERGY_EXTENSION',
+            type: 'SCHEDULE_ACK',
+            postId: payload?.id,
+            success: Boolean(res?.success),
+            version: res?.version || EXTENSION_VERSION,
+          },
+          '*'
+        );
+      });
+      return;
+    }
+
+    if (type === 'TRIGGER_DUE_POST' || type === 'PUBLISH_INSTAGRAM') {
+      safeSendMessage({ action: 'START_INSTAGRAM_POST', payload }, (res, errMsg) => {
+        if (errMsg) {
+          window.postMessage(
+            {
+              source: 'SYNERGY_EXTENSION',
+              type: 'POST_RESULT',
+              postId: payload?.id,
+              success: false,
+              error: errMsg,
+            },
+            '*'
+          );
+          return;
+        }
+        window.postMessage(
+          {
+            source: 'SYNERGY_EXTENSION',
+            type: 'DISPATCH_ACK',
+            postId: payload?.id,
+            success: Boolean(res?.success),
+            version: res?.version || EXTENSION_VERSION,
+          },
+          '*'
+        );
       });
     }
   });
 
-  // Listen for progress messages coming from background script -> relay to Web UI
   try {
     chrome.runtime.onMessage.addListener((message) => {
       if (!message || message.target !== 'SYNERGY_WEB_STUDIO') return;

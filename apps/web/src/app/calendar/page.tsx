@@ -29,6 +29,11 @@ import {
   Send,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
+import { ExtensionDownloadModal } from '@/components/instagram/ExtensionDownloadModal';
+import {
+  checkExtensionHealth,
+  ExtensionHealthResult,
+} from '@/lib/extensionBridge';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { POST_STATUS_CONFIG } from '@synergy/shared';
 
@@ -67,6 +72,10 @@ export default function CalendarPage() {
   const [copiedCaption, setCopiedCaption] = useState<boolean>(false);
   const isDispatchingRef = useRef<boolean>(false);
   const dispatchedPostIdsRef = useRef<Set<string>>(new Set());
+  const dispatchAckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [extensionDownloadOpen, setExtensionDownloadOpen] = useState(false);
+  const [extensionHealth, setExtensionHealth] = useState<ExtensionHealthResult | null>(null);
+  const [pendingRetryPost, setPendingRetryPost] = useState<ScheduledPostItem | null>(null);
 
   // Sync scheduled posts from API, Bridge, and LocalStorage
   const syncScheduledPosts = useCallback(async (isManualRefresh = false) => {
@@ -157,11 +166,27 @@ export default function CalendarPage() {
 
       const { type, message, success, error, postId } = event.data;
 
+      if (type === 'DISPATCH_ACK') {
+        if (dispatchAckTimerRef.current) {
+          clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = null;
+        }
+        setDispatchStatus('🔌 Extension accepted job. Launching Instagram popup...');
+      }
+
       if (type === 'PROGRESS_UPDATE' && message) {
+        if (dispatchAckTimerRef.current) {
+          clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = null;
+        }
         setDispatchStatus(message);
       }
 
       if (type === 'POST_RESULT') {
+        if (dispatchAckTimerRef.current) {
+          clearTimeout(dispatchAckTimerRef.current);
+          dispatchAckTimerRef.current = null;
+        }
         setIsDispatchingNow(false);
         isDispatchingRef.current = false;
         const targetPostId = postId || selectedPost?.id;
@@ -385,106 +410,81 @@ export default function CalendarPage() {
         } catch {}
       }
 
-      // 2. If Chrome Extension is available, dispatch via Extension
-      const hasExtension =
-        typeof document !== 'undefined' &&
-        Boolean(document.documentElement.getAttribute('data-synergy-extension'));
+      // 2. Live extension handshake check (requires v1.1.6+ & awake service worker)
+      const extHealth = await checkExtensionHealth(1400);
+      setExtensionHealth(extHealth);
+      const hasReadyExtension = extHealth.installed && extHealth.upToDate;
 
-      if (hasExtension) {
-        setDispatchStatus('🚀 Triggering Synergy Extension automated posting in popup window...');
-        window.postMessage(
-          {
-            source: 'SYNERGY_WEB_STUDIO',
-            type: 'PUBLISH_INSTAGRAM',
-            payload: {
-              id: post.id,
-              slides: post.slides || [],
-              caption: post.caption,
-              stealthMode: true,
-            },
-          },
-          '*'
+      if (!hasReadyExtension) {
+        // Revert optimistic 'publishing' status back to original status before showing install modal
+        setScheduledPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, status: post.status || 'scheduled' } : p))
         );
-        return; // The extension message listener will handle completion
-      }
-
-      // 3. Fallback: Dispatch via bridge or API
-      let success = false;
-      let errorMsg = '';
-
-      // Try companion bridge first
-      try {
-        const bridgeRes = await fetch('http://127.0.0.1:4545/publish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            slides: post.slides || [],
-            caption: post.caption,
-            headless: false,
-            stealthMode: true,
-          }),
-        });
-        if (bridgeRes.ok) {
-          const bData = await bridgeRes.json();
-          if (bData.success) success = true;
-          else errorMsg = bData.error || 'Bridge publishing failed';
-        }
-      } catch {
-        // Fallback to Next.js API
-        try {
-          const apiRes = await fetch('/api/instagram', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              slides: post.slides || [],
-              caption: post.caption,
-              headless: false,
-              stealthMode: true,
-            }),
-          });
-          const apiData = await apiRes.json();
-          if (apiData.success) success = true;
-          else errorMsg = apiData.error || 'Serverless publishing failed';
-        } catch (apiErr: any) {
-          errorMsg = apiErr.message;
-        }
-      }
-
-      if (success) {
-        setDispatchStatus('🎉 Successfully published to Instagram!');
-        const finalPublished = scheduledPosts.map((p) =>
-          p.id === post.id
-            ? { ...p, status: 'published' as const, publishedAt: new Date().toISOString() }
-            : p
-        );
-        setScheduledPosts(finalPublished);
         if (selectedPost && selectedPost.id === post.id) {
-          setSelectedPost({
-            ...selectedPost,
-            status: 'published',
-            publishedAt: new Date().toISOString(),
-          });
+          setSelectedPost((prev) => (prev ? { ...prev, status: post.status || 'scheduled' } : null));
         }
-      } else {
-        setDispatchStatus(`❌ Failed to publish: ${errorMsg}`);
-        const finalFailed = scheduledPosts.map((p) =>
-          p.id === post.id ? { ...p, status: 'failed' as const, error: errorMsg } : p
-        );
-        setScheduledPosts(finalFailed);
-      }
-    } finally {
-      const hasExtension =
-        typeof document !== 'undefined' &&
-        Boolean(document.documentElement.getAttribute('data-synergy-extension'));
+        if (typeof window !== 'undefined') {
+          try {
+            const raw = localStorage.getItem(storageKey);
+            if (raw) {
+              const list = JSON.parse(raw);
+              if (Array.isArray(list)) {
+                localStorage.setItem(
+                  storageKey,
+                  JSON.stringify(
+                    list.map((p: any) =>
+                      p.id === post.id ? { ...p, status: post.status || 'scheduled' } : p
+                    )
+                  )
+                );
+              }
+            }
+          } catch {}
+        }
 
-      if (!hasExtension) {
         setIsDispatchingNow(false);
         isDispatchingRef.current = false;
-        setTimeout(() => {
-          setDispatchStatus(null);
-          syncScheduledPosts();
-        }, 4000);
+        dispatchedPostIdsRef.current.delete(post.id);
+        setDispatchStatus('⚠️ Synergy Chrome Extension install or update required.');
+        setPendingRetryPost(post);
+        setExtensionDownloadOpen(true);
+        return;
       }
+
+      setDispatchStatus(
+        `🚀 Triggering Synergy Extension v${extHealth.version} automated posting in popup window...`
+      );
+      if (dispatchAckTimerRef.current) clearTimeout(dispatchAckTimerRef.current);
+      dispatchAckTimerRef.current = setTimeout(() => {
+        setIsDispatchingNow(false);
+        isDispatchingRef.current = false;
+        dispatchedPostIdsRef.current.delete(post.id);
+        setDispatchStatus(
+          '⚠️ Extension did not acknowledge within 4.5s. Reload extension & refresh page.'
+        );
+        setPendingRetryPost(post);
+        setExtensionDownloadOpen(true);
+      }, 4500);
+
+      window.postMessage(
+        {
+          source: 'SYNERGY_WEB_STUDIO',
+          type: 'PUBLISH_INSTAGRAM',
+          payload: {
+            id: post.id,
+            title: post.title,
+            slides: post.slides || [],
+            caption: post.caption,
+            stealthMode: true,
+          },
+        },
+        '*'
+      );
+    } catch (err: any) {
+      setIsDispatchingNow(false);
+      isDispatchingRef.current = false;
+      dispatchedPostIdsRef.current.delete(post.id);
+      setDispatchStatus(`❌ Dispatch failed: ${err?.message || 'Unexpected error'}`);
     }
   };
 
@@ -1142,6 +1142,20 @@ export default function CalendarPage() {
           </div>
         </div>
       )}
+      <ExtensionDownloadModal
+        isOpen={extensionDownloadOpen}
+        onClose={() => setExtensionDownloadOpen(false)}
+        health={extensionHealth}
+        onVerifiedReady={(res) => {
+          setExtensionHealth(res);
+          setExtensionDownloadOpen(false);
+          if (pendingRetryPost) {
+            const p = pendingRetryPost;
+            setPendingRetryPost(null);
+            handleDispatchNow(p);
+          }
+        }}
+      />
     </div>
   );
 }
