@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     const postId = body.postId ? String(body.postId) : '';
     const accountId = body.accountId ? String(body.accountId) : String(creds.accountId || '');
 
-    const accessToken = String(creds.accessToken || '').trim().replace(/^["']|["']$/g, '');
+    const accessToken = String(creds.accessToken || '').trim();
     if (!accessToken) {
       return NextResponse.json(
         { success: false, error: `Access Token is required to verify ${platform}.` },
@@ -140,11 +140,19 @@ export async function POST(req: Request) {
         );
         const delData = await safeJson(delRes);
         if (!delRes.ok || delData.error) {
+          const errMsg = delData?.error?.message || '';
+          if (errMsg.toLowerCase().includes('permission')) {
+            return NextResponse.json({
+              success: true,
+              warning: true,
+              message: `Published OK, but token lacks threads_delete permission — please delete demo post ${postId} manually.`,
+            });
+          }
           return NextResponse.json(
             {
               success: false,
               error:
-                delData?.error?.message ||
+                errMsg ||
                 `Failed to delete demo Threads post (HTTP ${delRes.status})`,
             },
             { status: 400 }
@@ -349,25 +357,19 @@ export async function POST(req: Request) {
     }
 
     // -------------------------------------------------------------------------
-    // 4. INSTAGRAM (Supports both IGAA... Instagram Login & EAA... Facebook Graph)
+    // 4. INSTAGRAM (Meta Graph API v20.0)
     // -------------------------------------------------------------------------
     if (platform === 'instagram') {
       const cleanAccountId = accountId.trim();
-      const isIgLoginToken = accessToken.startsWith('IG');
-
       if (action === 'auth') {
-        const endpoint = isIgLoginToken
-          ? `https://graph.instagram.com/v20.0/me?fields=user_id,username,name,account_type&access_token=${encodeURIComponent(accessToken)}`
-          : cleanAccountId
-            ? `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanAccountId)}?fields=id,username,name&access_token=${encodeURIComponent(accessToken)}`
-            : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
-
+        const endpoint = cleanAccountId
+          ? `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanAccountId)}?fields=id,username,name&access_token=${encodeURIComponent(accessToken)}`
+          : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
         const res = await fetch(endpoint);
         const data = await safeJson(res);
-        const resolvedId = data.user_id || data.id;
-        if (!res.ok || data.error || !resolvedId) {
+        if (!res.ok || data.error || !data.id) {
           return fail(
-            data?.error?.message || `Instagram auth failed (HTTP ${res.status})`,
+            data?.error?.message || `Instagram Graph auth failed (HTTP ${res.status})`,
             res.status,
             endpoint.replace(accessToken, '***'),
             data
@@ -375,9 +377,9 @@ export async function POST(req: Request) {
         }
         return NextResponse.json({
           success: true,
-          accountId: cleanAccountId || resolvedId,
+          accountId: cleanAccountId || data.id,
           username: data.username || data.name,
-          message: `Authenticated Instagram account ${data.username ? `@${data.username}` : data.name || resolvedId}`,
+          message: `Authenticated Meta/Instagram account ${data.username ? `@${data.username}` : data.name || data.id}`,
         });
       }
 
@@ -389,9 +391,9 @@ export async function POST(req: Request) {
             message: 'Access token verified (Business Account ID not provided, skipped quota check).',
           });
         }
-        const host = isIgLoginToken ? 'graph.instagram.com' : 'graph.facebook.com';
+        // Meta IG Graph API requires media (no text-only feed posts), so verify publishing quota/permissions
         const res = await fetch(
-          `https://${host}/v20.0/${encodeURIComponent(cleanAccountId)}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(accessToken)}`
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanAccountId)}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(accessToken)}`
         );
         const data = await safeJson(res);
         if (!res.ok || data.error) {
@@ -399,7 +401,7 @@ export async function POST(req: Request) {
             data?.error?.message ||
               `Instagram publishing permission check failed (HTTP ${res.status})`,
             res.status,
-            `https://${host}/v20.0/${cleanAccountId}/content_publishing_limit`,
+            `https://graph.facebook.com/v20.0/${cleanAccountId}/content_publishing_limit`,
             data
           );
         }
