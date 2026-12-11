@@ -423,6 +423,33 @@ export default function IntegrationsPage() {
                 onClick={() => handleTestConnection('instagram')}
                 className="btn btn-secondary text-xs flex items-center gap-1.5"
               >
+              <button
+                type="button"
+                onClick={() => {
+                  const appId = platforms.instagram.appId?.trim();
+                  if (!appId) {
+                    setFeedback({
+                      id: 'instagram',
+                      success: false,
+                      message: 'Enter & Save your Meta App ID and App Secret first.',
+                    });
+                    return;
+                  }
+                  const redirectUri = `${window.location.origin}/api/social/instagram/callback`;
+                  const bizId = business?.id || 'biz-crosstech';
+                  const oauthUrl = `https://www.facebook.com/v20.0/dialog/oauth?client_id=${encodeURIComponent(appId)}&redirect_uri=${encodeURIComponent(redirectUri)}&config_id=935827086187504&response_type=code&state=${encodeURIComponent(bizId)}`;
+                  window.location.href = oauthUrl;
+                }}
+                className="btn btn-secondary text-xs flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                <span>Login with Instagram</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTestConnection('instagram')}
+                className="btn btn-secondary text-xs flex items-center gap-1.5"
+              >
                 <Activity className="w-3.5 h-3.5 text-pink-600" />
                 <span>Test Meta API</span>
               </button>
