@@ -322,7 +322,7 @@ export async function getSocialCredsForBusiness(businessId: string) {
       appId: meta.appId || decryptSecret(acc.credential?.clientIdEnc),
       clientSecret: decryptSecret(acc.credential?.clientSecretEnc),
       appSecret: decryptSecret(acc.credential?.clientSecretEnc),
-      accountId: meta.accountId || acc.platformAccountId,
+      accountId: meta.accountId !== undefined ? meta.accountId : '',
       orgUrn: meta.orgUrn || '',
       accountName: meta.accountName || acc.accountName,
       isConnected: acc.isConnected,
