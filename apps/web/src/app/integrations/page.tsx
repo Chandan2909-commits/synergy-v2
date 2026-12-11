@@ -104,6 +104,19 @@ export default function IntegrationsPage() {
       tokenHealth: 'Not configured',
       permissions: ['threads_basic', 'threads_content_publish', 'threads_delete'],
     },
+    facebook: {
+      name: 'Facebook Pages Graph API v20.0',
+      accountName: '',
+      accountId: '',
+      appId: '',
+      appSecret: '',
+      accessToken: '',
+      status: 'Not Connected',
+      isConnected: false,
+      lastSync: 'Never',
+      tokenHealth: 'Not configured',
+      permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+    },
   });
 
   // Load saved credentials from localStorage then sync with Supabase
@@ -121,6 +134,7 @@ export default function IntegrationsPage() {
             linkedin: { ...prev.linkedin, ...(parsed.linkedin || {}) },
             x: { ...prev.x, ...(parsed.x || {}) },
             threads: { ...prev.threads, ...(parsed.threads || {}) },
+            facebook: { ...prev.facebook, ...(parsed.facebook || {}) },
           }));
         } catch {}
       }
@@ -142,6 +156,7 @@ export default function IntegrationsPage() {
             linkedin: { ...prev.linkedin, ...(sc.linkedin || {}) },
             x: { ...prev.x, ...(sc.x || {}) },
             threads: { ...prev.threads, ...(sc.threads || {}) },
+            facebook: { ...prev.facebook, ...(sc.facebook || {}) },
           };
           if (typeof window !== 'undefined') {
             localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(next));
@@ -156,7 +171,7 @@ export default function IntegrationsPage() {
     };
   }, [business?.id]);
 
-  const handleTestConnection = async (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads') => {
+  const handleTestConnection = async (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     setFeedback(null);
     setTopbarLoading(true);
     const creds = platforms[platformKey];
@@ -248,7 +263,7 @@ export default function IntegrationsPage() {
     }
   };
 
-  const renderVerificationProgress = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads') => {
+  const renderVerificationProgress = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     const progress = testProgress[platformKey];
     if (!progress) return null;
 
@@ -304,7 +319,7 @@ export default function IntegrationsPage() {
     );
   };
 
-  const handleSavePlatform = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads') => {
+  const handleSavePlatform = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     setFeedback(null);
     setTopbarLoading(true);
 
@@ -418,33 +433,6 @@ export default function IntegrationsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleTestConnection('instagram')}
-                className="btn btn-secondary text-xs flex items-center gap-1.5"
-              >
-              <button
-                type="button"
-                onClick={() => {
-                  const appId = platforms.instagram.appId?.trim();
-                  if (!appId) {
-                    setFeedback({
-                      id: 'instagram',
-                      success: false,
-                      message: 'Enter & Save your Meta App ID and App Secret first.',
-                    });
-                    return;
-                  }
-                  const redirectUri = `${window.location.origin}/api/social/instagram/callback`;
-                  const bizId = business?.id || 'biz-crosstech';
-                  const oauthUrl = `https://www.facebook.com/v20.0/dialog/oauth?client_id=${encodeURIComponent(appId)}&redirect_uri=${encodeURIComponent(redirectUri)}&config_id=935827086187504&response_type=code&state=${encodeURIComponent(bizId)}`;
-                  window.location.href = oauthUrl;
-                }}
-                className="btn btn-secondary text-xs flex items-center gap-1.5"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-                <span>Login with Instagram</span>
-              </button>
               <button
                 type="button"
                 onClick={() => handleTestConnection('instagram')}
@@ -1048,6 +1036,159 @@ export default function IntegrationsPage() {
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Permissions:</span>
               {platforms.threads.permissions.map((p) => (
+                <span key={p} className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
+                  {p}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 5. FACEBOOK PAGES GRAPH API CARD */}
+        <div className="card-surface p-6 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-[#1877F2] flex items-center justify-center text-white shadow-sm font-heading font-black text-xl">
+                f
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-heading font-bold text-base text-neutral-900">
+                    Facebook (Pages Graph API v20.0)
+                  </h3>
+                  <span
+                    className={`badge ${platforms.facebook.isConnected ? 'badge-success' : 'badge-neutral'}`}
+                  >
+                    {platforms.facebook.status}
+                  </span>
+                </div>
+                <p className="text-xs text-muted mt-0.5">
+                  Publish posts &amp; media directly to your Facebook Business Page
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleTestConnection('facebook')}
+                className="btn btn-secondary text-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Test API Keys</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSavePlatform('facebook')}
+                className="btn btn-primary text-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Facebook Config</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="settings-label">Meta App ID</label>
+              <input
+                type="text"
+                placeholder="e.g. 980941571546837"
+                value={platforms.facebook.appId}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    facebook: { ...platforms.facebook, appId: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="settings-label flex items-center justify-between">
+                <span>Meta App Secret</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSecret('fb_secret')}
+                  className="text-slate-400 hover:text-slate-700 text-xs flex items-center gap-1 font-normal"
+                >
+                  {showSecrets['fb_secret'] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showSecrets['fb_secret'] ? 'Hide' : 'Show'}</span>
+                </button>
+              </label>
+              <input
+                type={showSecrets['fb_secret'] ? 'text' : 'password'}
+                placeholder="Enter Meta App Secret"
+                value={platforms.facebook.appSecret}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    facebook: { ...platforms.facebook, appSecret: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="settings-label">Facebook Page ID (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. 102938475610293"
+                value={platforms.facebook.accountId}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    facebook: { ...platforms.facebook, accountId: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="settings-label flex items-center justify-between">
+                <span>Page / User Access Token *</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSecret('fb_token')}
+                  className="text-slate-400 hover:text-slate-700 text-xs flex items-center gap-1 font-normal"
+                >
+                  {showSecrets['fb_token'] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showSecrets['fb_token'] ? 'Hide' : 'Show'}</span>
+                </button>
+              </label>
+              <input
+                type={showSecrets['fb_token'] ? 'text' : 'password'}
+                placeholder="EAAB..."
+                value={platforms.facebook.accessToken}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    facebook: { ...platforms.facebook, accessToken: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+          </div>
+
+          {renderVerificationProgress('facebook')}
+
+          {/* Token Health & Granted Permissions */}
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="text-slate-500 font-medium">Token Health:</span>
+              <span className="text-emerald-700 font-semibold">{platforms.facebook.tokenHealth}</span>
+              <span className="text-slate-400">•</span>
+              <span className="text-slate-500 font-medium">Last Synced:</span>
+              <span className="text-slate-700 font-semibold">{platforms.facebook.lastSync}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold text-slate-400 uppercase">Permissions:</span>
+              {platforms.facebook.permissions.map((p) => (
                 <span key={p} className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
                   {p}
                 </span>

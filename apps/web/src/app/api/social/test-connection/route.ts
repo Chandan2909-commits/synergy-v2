@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
-type PlatformKey = 'instagram' | 'linkedin' | 'x' | 'threads';
+type PlatformKey = 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook';
 type StepAction = 'auth' | 'create_post' | 'delete_post';
 
 async function safeJson(res: Response) {
@@ -416,6 +416,95 @@ export async function POST(req: Request) {
         return NextResponse.json({
           success: true,
           message: 'Instagram publishing readiness confirmed (no orphan post left).',
+        });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. FACEBOOK (Meta Pages Graph API v20.0)
+    // -------------------------------------------------------------------------
+    if (platform === 'facebook') {
+      const cleanPageId = accountId.trim();
+      if (action === 'auth') {
+        const endpoint = cleanPageId
+          ? `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanPageId)}?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+          : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
+        const res = await fetch(endpoint);
+        const data = await safeJson(res);
+        if (!res.ok || data.error || !data.id) {
+          return fail(
+            data?.error?.message || `Facebook auth failed (HTTP ${res.status})`,
+            res.status,
+            endpoint.replace(accessToken, '***'),
+            data
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          accountId: cleanPageId || data.id,
+          username: data.name,
+          message: `Authenticated Facebook ${cleanPageId ? 'Page' : 'Account'} (${data.name || data.id})`,
+        });
+      }
+
+      if (action === 'create_post') {
+        if (!cleanPageId) {
+          return NextResponse.json({
+            success: true,
+            postId: '',
+            message: 'Facebook token verified (Page ID not provided, skipped demo Page post).',
+          });
+        }
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanPageId)}/feed`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: `Synergy API connection check (${new Date().toISOString()}) — auto-deleting`,
+              access_token: accessToken,
+            }),
+          }
+        );
+        const data = await safeJson(res);
+        if (!res.ok || data.error || !data.id) {
+          return fail(
+            data?.error?.message || `Facebook test post failed (HTTP ${res.status})`,
+            res.status,
+            `https://graph.facebook.com/v20.0/${cleanPageId}/feed`,
+            data
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          postId: data.id,
+          message: `Demo Facebook Page post published (ID: ${data.id})`,
+        });
+      }
+
+      if (action === 'delete_post') {
+        if (!postId) {
+          return NextResponse.json({
+            success: true,
+            message: 'Facebook token verified (no demo post to delete).',
+          });
+        }
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(postId)}?access_token=${encodeURIComponent(accessToken)}`,
+          { method: 'DELETE' }
+        );
+        const data = await safeJson(res);
+        if (!res.ok || data.error) {
+          return fail(
+            data?.error?.message || `Failed to delete Facebook test post (HTTP ${res.status})`,
+            res.status,
+            `https://graph.facebook.com/v20.0/${postId}`,
+            data
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          message: `Demo Facebook Page post ${postId} deleted immediately.`,
         });
       }
     }

@@ -217,7 +217,7 @@ export async function upsertSocialCredsForBusiness(
   socialCreds: Record<string, any>
 ) {
   const biz = await resolveBusinessRecord(businessId);
-  const platforms = ['instagram', 'linkedin', 'x', 'threads'] as const;
+  const platforms = ['instagram', 'linkedin', 'x', 'threads', 'facebook'] as const;
 
   for (const platform of platforms) {
     const creds = socialCreds[platform];
