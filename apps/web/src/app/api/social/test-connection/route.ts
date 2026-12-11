@@ -425,44 +425,74 @@ export async function POST(req: Request) {
     // -------------------------------------------------------------------------
     if (platform === 'facebook') {
       const cleanPageId = accountId.trim();
+
+      // Helper: if user pasted a User Access Token, exchange it via /me/accounts for the Page ID & Page Access Token
+      const resolveFacebookPage = async (token: string, requestedPageId: string) => {
+        try {
+          const pagesRes = await fetch(
+            `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(token)}`
+          );
+          const pagesData = await safeJson(pagesRes);
+          if (pagesRes.ok && Array.isArray(pagesData?.data) && pagesData.data.length > 0) {
+            const matched =
+              (requestedPageId &&
+                pagesData.data.find((p: any) => String(p.id) === requestedPageId)) ||
+              pagesData.data[0];
+            return {
+              pageId: String(matched.id),
+              pageName: String(matched.name || matched.id),
+              pageToken: String(matched.access_token || token),
+              resolvedFromUserToken: true,
+            };
+          }
+        } catch {}
+        return {
+          pageId: requestedPageId,
+          pageName: requestedPageId || 'Facebook Page',
+          pageToken: token,
+          resolvedFromUserToken: false,
+        };
+      };
+
       if (action === 'auth') {
-        const endpoint = cleanPageId
-          ? `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanPageId)}?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
-          : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
+        const resolved = await resolveFacebookPage(accessToken, cleanPageId);
+        const targetId = resolved.pageId || 'me';
+        const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(targetId)}?fields=id,name&access_token=${encodeURIComponent(resolved.pageToken)}`;
         const res = await fetch(endpoint);
         const data = await safeJson(res);
         if (!res.ok || data.error || !data.id) {
           return fail(
             data?.error?.message || `Facebook auth failed (HTTP ${res.status})`,
             res.status,
-            endpoint.replace(accessToken, '***'),
+            endpoint.replace(resolved.pageToken, '***'),
             data
           );
         }
         return NextResponse.json({
           success: true,
-          accountId: cleanPageId || data.id,
+          accountId: resolved.pageId || data.id,
           username: data.name,
-          message: `Authenticated Facebook ${cleanPageId ? 'Page' : 'Account'} (${data.name || data.id})`,
+          message: `Authenticated Facebook ${resolved.pageId ? 'Page' : 'Account'} (${data.name || data.id})`,
         });
       }
 
       if (action === 'create_post') {
-        if (!cleanPageId) {
+        const resolved = await resolveFacebookPage(accessToken, cleanPageId);
+        if (!resolved.pageId) {
           return NextResponse.json({
             success: true,
             postId: '',
-            message: 'Facebook token verified (Page ID not provided, skipped demo Page post).',
+            message: 'Facebook token verified (no Facebook Page ID found, skipped demo Page post).',
           });
         }
         const res = await fetch(
-          `https://graph.facebook.com/v20.0/${encodeURIComponent(cleanPageId)}/feed`,
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(resolved.pageId)}/feed`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               message: `Synergy API connection check (${new Date().toISOString()}) — auto-deleting`,
-              access_token: accessToken,
+              access_token: resolved.pageToken,
             }),
           }
         );
@@ -471,7 +501,7 @@ export async function POST(req: Request) {
           return fail(
             data?.error?.message || `Facebook test post failed (HTTP ${res.status})`,
             res.status,
-            `https://graph.facebook.com/v20.0/${cleanPageId}/feed`,
+            `https://graph.facebook.com/v20.0/${resolved.pageId}/feed`,
             data
           );
         }
@@ -489,8 +519,9 @@ export async function POST(req: Request) {
             message: 'Facebook token verified (no demo post to delete).',
           });
         }
+        const resolved = await resolveFacebookPage(accessToken, cleanPageId);
         const res = await fetch(
-          `https://graph.facebook.com/v20.0/${encodeURIComponent(postId)}?access_token=${encodeURIComponent(accessToken)}`,
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(postId)}?access_token=${encodeURIComponent(resolved.pageToken)}`,
           { method: 'DELETE' }
         );
         const data = await safeJson(res);
