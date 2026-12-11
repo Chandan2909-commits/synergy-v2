@@ -456,23 +456,31 @@ export async function POST(req: Request) {
 
       if (action === 'auth') {
         const resolved = await resolveFacebookPage(accessToken, cleanPageId);
-        const targetId = resolved.pageId || 'me';
-        const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(targetId)}?fields=id,name&access_token=${encodeURIComponent(resolved.pageToken)}`;
-        const res = await fetch(endpoint);
+        if (cleanPageId) {
+          return NextResponse.json({
+            success: true,
+            accountId: resolved.pageId || cleanPageId,
+            username: resolved.pageName,
+            message: `Using Facebook Page ID ${resolved.pageId || cleanPageId} for post & delete test.`,
+          });
+        }
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+        );
         const data = await safeJson(res);
         if (!res.ok || data.error || !data.id) {
           return fail(
             data?.error?.message || `Facebook auth failed (HTTP ${res.status})`,
             res.status,
-            endpoint.replace(resolved.pageToken, '***'),
+            'https://graph.facebook.com/v20.0/me?fields=id,name',
             data
           );
         }
         return NextResponse.json({
           success: true,
-          accountId: resolved.resolvedFromUserToken ? resolved.pageId : cleanPageId,
+          accountId: resolved.resolvedFromUserToken ? resolved.pageId : '',
           username: data.name,
-          message: `Authenticated Facebook ${resolved.resolvedFromUserToken || cleanPageId ? 'Page' : 'User'} (${data.name || data.id})`,
+          message: `Authenticated Facebook ${resolved.resolvedFromUserToken ? 'Page' : 'User'} (${data.name || data.id})`,
         });
       }
 
