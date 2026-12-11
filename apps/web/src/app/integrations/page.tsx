@@ -36,8 +36,17 @@ export default function IntegrationsPage() {
   // Live status feedback message & per-card verification progress bar
   const [feedback, setFeedback] = useState<{ id: string; success: boolean; message: string } | null>(null);
   const [testProgress, setTestProgress] = useState<
-    Record<string, { percent: number; label: string; status: 'running' | 'success' | 'error' }>
+    Record<
+      string,
+      {
+        percent: number;
+        label: string;
+        status: 'running' | 'success' | 'error';
+        logs?: string[];
+      }
+    >
   >({});
+  const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
 
   // Platform Credentials and State
   const [platforms, setPlatforms] = useState({
@@ -151,20 +160,23 @@ export default function IntegrationsPage() {
     setFeedback(null);
     setTopbarLoading(true);
     const creds = platforms[platformKey];
+    const logs: string[] = [];
 
     const setStep = (
       percent: number,
       label: string,
-      status: 'running' | 'success' | 'error'
+      status: 'running' | 'success' | 'error',
+      logLine?: string
     ) => {
+      if (logLine) logs.push(`[${new Date().toLocaleTimeString()}] ${logLine}`);
       setTestProgress((prev) => ({
         ...prev,
-        [platformKey]: { percent, label, status },
+        [platformKey]: { percent, label, status, logs: [...logs] },
       }));
     };
 
     try {
-      setStep(25, 'Step 1/3: Authenticating credentials with live API...', 'running');
+      setStep(25, 'Step 1/3: Authenticating credentials with live API...', 'running', `POST /api/social/test-connection (platform=${platformKey}, action=auth)`);
       const authRes = await fetch('/api/social/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -172,10 +184,12 @@ export default function IntegrationsPage() {
       });
       const authData = await authRes.json();
       if (!authRes.ok || !authData.success) {
+        logs.push(`Response (${authRes.status}): ${JSON.stringify(authData, null, 2)}`);
         throw new Error(authData.error || 'Authentication failed.');
       }
+      logs.push(`Auth OK: ${authData.message}`);
 
-      setStep(55, 'Step 2/3: Creating live demo post to verify write access...', 'running');
+      setStep(55, 'Step 2/3: Creating live demo post to verify write access...', 'running', `POST /api/social/test-connection (action=create_post)`);
       const createRes = await fetch('/api/social/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -188,10 +202,12 @@ export default function IntegrationsPage() {
       });
       const createData = await createRes.json();
       if (!createRes.ok || !createData.success) {
+        logs.push(`Response (${createRes.status}): ${JSON.stringify(createData, null, 2)}`);
         throw new Error(createData.error || 'Demo post creation failed.');
       }
+      logs.push(`Create OK: ${createData.message}`);
 
-      setStep(85, 'Step 3/3: Deleting demo post immediately...', 'running');
+      setStep(85, 'Step 3/3: Deleting demo post immediately...', 'running', `POST /api/social/test-connection (action=delete_post)`);
       const delRes = await fetch('/api/social/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -204,13 +220,15 @@ export default function IntegrationsPage() {
       });
       const delData = await delRes.json();
       if (!delRes.ok || !delData.success) {
+        logs.push(`Response (${delRes.status}): ${JSON.stringify(delData, null, 2)}`);
         throw new Error(delData.error || 'Demo post cleanup failed.');
       }
 
       setStep(
         100,
         `Verified genuine! ${authData.message} • ${delData.message}`,
-        'success'
+        'success',
+        `Delete OK: ${delData.message}`
       );
       setFeedback({
         id: platformKey,
@@ -219,7 +237,7 @@ export default function IntegrationsPage() {
       });
     } catch (err: any) {
       const msg = err?.message || 'Connection verification failed.';
-      setStep(100, `Verification failed: ${msg}`, 'error');
+      setStep(100, `Verification failed: ${msg}`, 'error', `ERROR: ${msg}`);
       setFeedback({
         id: platformKey,
         success: false,
@@ -234,6 +252,7 @@ export default function IntegrationsPage() {
     const progress = testProgress[platformKey];
     if (!progress) return null;
 
+    const isExpanded = !!expandedLogs[platformKey];
     const barColor =
       progress.status === 'success'
         ? 'bg-emerald-500'
@@ -250,9 +269,25 @@ export default function IntegrationsPage() {
 
     return (
       <div className={`p-3 rounded-lg border text-xs space-y-2 ${boxStyle}`}>
-        <div className="flex items-center justify-between font-semibold">
-          <span>{progress.label}</span>
-          <span className="font-mono">{progress.percent}%</span>
+        <div className="flex items-center justify-between gap-2 font-semibold">
+          <span className="truncate">{progress.label}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono">{progress.percent}%</span>
+            {progress.logs && progress.logs.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedLogs((prev) => ({
+                    ...prev,
+                    [platformKey]: !prev[platformKey],
+                  }))
+                }
+                className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px] font-medium transition-colors"
+              >
+                {isExpanded ? 'Hide Logs' : 'Expand Logs'}
+              </button>
+            )}
+          </div>
         </div>
         <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden border border-black/5">
           <div
@@ -260,6 +295,11 @@ export default function IntegrationsPage() {
             style={{ width: `${progress.percent}%` }}
           />
         </div>
+        {isExpanded && progress.logs && progress.logs.length > 0 && (
+          <pre className="mt-2 p-2.5 rounded bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-56 overflow-y-auto whitespace-pre-wrap">
+            {progress.logs.join('\n')}
+          </pre>
+        )}
       </div>
     );
   };

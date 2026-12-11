@@ -14,6 +14,21 @@ async function safeJson(res: Response) {
   }
 }
 
+function fail(message: string, status: number, endpoint: string, response: any) {
+  return NextResponse.json(
+    {
+      success: false,
+      error: message,
+      debug: {
+        httpStatus: status,
+        endpoint,
+        response,
+      },
+    },
+    { status: 400 }
+  );
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
