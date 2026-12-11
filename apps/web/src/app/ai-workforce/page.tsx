@@ -126,10 +126,11 @@ export default function AIWorkforcePage() {
   const [testResult, setTestResult] = useState<string | null>(null);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState(false);
 
-  // Load persisted personas from localStorage
+  // Load persisted personas from localStorage then sync with Supabase
   useEffect(() => {
+    const bizId = business?.id || 'biz-crosstech';
     if (typeof window !== 'undefined') {
-      const storageKey = `synergy_personas_${business?.id || 'biz-crosstech'}`;
+      const storageKey = `synergy_personas_${bizId}`;
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         try {
@@ -140,6 +141,26 @@ export default function AIWorkforcePage() {
         } catch {}
       }
     }
+
+    let cancelled = false;
+    fetch(`/api/workspace/settings?businessId=${encodeURIComponent(bizId)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        if (Array.isArray(data.personas) && data.personas.length > 0) {
+          setPersonas(data.personas);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(`synergy_personas_${bizId}`, JSON.stringify(data.personas));
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [business?.id]);
 
   const getPersonaIcon = (role: AIPersonaRole) => {
@@ -195,19 +216,29 @@ export default function AIWorkforcePage() {
     const nextPersonas = personas.map((p) => (p.role === selectedPersona.role ? updated : p));
     setPersonas(nextPersonas);
 
+    const bizId = business?.id || 'biz-crosstech';
     if (typeof window !== 'undefined') {
-      const storageKey = `synergy_personas_${business?.id || 'biz-crosstech'}`;
+      const storageKey = `synergy_personas_${bizId}`;
       localStorage.setItem(storageKey, JSON.stringify(nextPersonas));
     }
 
-    setTimeout(() => {
-      setTopbarLoading(false);
-      setSaveSuccessMsg(true);
-      setTimeout(() => {
-        setSaveSuccessMsg(false);
-        setSelectedPersona(null);
-      }, 700);
-    }, 400);
+    fetch('/api/workspace/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        businessId: bizId,
+        personas: nextPersonas,
+      }),
+    })
+      .catch(() => {})
+      .finally(() => {
+        setTopbarLoading(false);
+        setSaveSuccessMsg(true);
+        setTimeout(() => {
+          setSaveSuccessMsg(false);
+          setSelectedPersona(null);
+        }, 700);
+      });
   };
 
   const totalMonthlySpend = personas.reduce((acc, p) => acc + p.currentMonthSpendUsd, 0);

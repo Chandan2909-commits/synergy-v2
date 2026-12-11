@@ -548,6 +548,7 @@ export function InstagramAutomationModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: postId,
+          businessId: business?.id || 'biz-crosstech',
           title: postTitle,
           slides: slidesToPublish,
           caption,
@@ -589,6 +590,7 @@ export function InstagramAutomationModal({
         const existing = JSON.parse(localStorage.getItem(key) || '[]');
         const newPost = {
           id: postId,
+          businessId: business?.id || 'biz-crosstech',
           title: postTitle,
           caption,
           platforms: ['instagram'],

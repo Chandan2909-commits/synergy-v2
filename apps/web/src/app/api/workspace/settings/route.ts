@@ -1,0 +1,155 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/server/prisma';
+import { decryptSecret } from '@/lib/server/crypto';
+import {
+  ensureDefaultWorkspace,
+  ensureBrandKit,
+  resolveBusinessRecord,
+  upsertBrandKitData,
+  upsertSocialCredsForBusiness,
+  getSocialCredsForBusiness,
+  upsertGlobalAiKeysForOrg,
+  getGlobalAiKeysForOrg,
+  safeJsonParse,
+} from '@/lib/server/workspaceDb';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const requestedBizId = searchParams.get('businessId');
+    const requestedOrgId = searchParams.get('organizationId');
+
+    const { organization: defaultOrg } = await ensureDefaultWorkspace();
+    const business = await resolveBusinessRecord(requestedBizId);
+    const orgId = requestedOrgId || business.organizationId || defaultOrg.id;
+
+    const bk = await ensureBrandKit(business.id, business.name);
+    const socialCreds = await getSocialCredsForBusiness(business.id);
+    const globalAiKeys = await getGlobalAiKeysForOrg(orgId);
+
+    const storedPersonas = safeJsonParse<Array<Record<string, any>>>(bk.aiPersonasJson, []).map(
+      (p) => ({
+        ...p,
+        apiKey: p.apiKey ? decryptSecret(String(p.apiKey)) : '',
+      })
+    );
+
+    const dbPersonas = await prisma.aIPersona.findMany({
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return NextResponse.json({
+      success: true,
+      businessId: business.id,
+      organizationId: orgId,
+      brandKit: {
+        brandName: bk.brandName || business.name,
+        tagline: bk.tagline || '',
+        websiteUrl: bk.websiteUrl || '',
+        iconUrl: bk.iconUrl || '',
+        logoUrl: bk.logoUrl || '',
+        primaryColor: bk.primaryColor || '#1e1e1e',
+        secondaryColor: bk.secondaryColor || '#f4f5f7',
+        accentColor: bk.accentColor || '#1d4ed8',
+        backgroundColor: bk.backgroundColor || '#ffffff',
+        headingFont: bk.headingFont || 'Montserrat',
+        bodyFont: bk.bodyFont || 'Inter',
+        brandVoice: safeJsonParse<string[]>(bk.brandVoiceJson, [
+          'Innovative',
+          'Professional',
+          'Data-Driven',
+        ]),
+        targetAudience: bk.targetAudience || '',
+        contentRestrictions: safeJsonParse<string[]>(bk.restrictionsJson, []),
+      },
+      customTemplates: safeJsonParse<Record<string, any>>(bk.customTemplatesJson, {}),
+      authorProfile: safeJsonParse<Record<string, any> | null>(
+        bk.authorProfileJson === '{}' ? null : bk.authorProfileJson,
+        null
+      ),
+      personas: storedPersonas,
+      defaultPersonas: dbPersonas.map((p) => ({
+        id: p.id,
+        role: p.role,
+        name: p.name,
+        description: p.description,
+        provider: p.defaultProvider,
+        model: p.defaultModel,
+        temperature: p.defaultTemperature,
+        systemInstructions: p.systemInstructions,
+        isEnabled: p.isEnabled,
+      })),
+      socialCreds,
+      globalAiKeys,
+    });
+  } catch (err: any) {
+    console.error('[Workspace Settings GET Error]', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to load workspace settings from Supabase' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PUT(req: Request) {
+  try {
+    const body = await req.json();
+    const {
+      businessId,
+      organizationId,
+      organizationName,
+      brandKit,
+      customTemplates,
+      authorProfile,
+      personas,
+      socialCreds,
+      globalAiKeys,
+    } = body;
+
+    const business = await resolveBusinessRecord(businessId);
+    const orgId = organizationId || business.organizationId;
+
+    if (organizationName && String(organizationName).trim()) {
+      await prisma.organization.updateMany({
+        where: { id: orgId },
+        data: { name: String(organizationName).trim() },
+      });
+    }
+
+    if (
+      brandKit !== undefined ||
+      customTemplates !== undefined ||
+      authorProfile !== undefined ||
+      personas !== undefined
+    ) {
+      await upsertBrandKitData(business.id, {
+        brandKit,
+        customTemplates,
+        authorProfile,
+        personas,
+      });
+    }
+
+    if (socialCreds && typeof socialCreds === 'object') {
+      await upsertSocialCredsForBusiness(business.id, socialCreds);
+    }
+
+    if (globalAiKeys && typeof globalAiKeys === 'object') {
+      await upsertGlobalAiKeysForOrg(orgId, globalAiKeys);
+    }
+
+    return NextResponse.json({
+      success: true,
+      businessId: business.id,
+      organizationId: orgId,
+    });
+  } catch (err: any) {
+    console.error('[Workspace Settings PUT Error]', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to save settings to Supabase' },
+      { status: 500 }
+    );
+  }
+}

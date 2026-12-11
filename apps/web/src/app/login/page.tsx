@@ -10,7 +10,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
 
-  const { login, createOrgAndUser } = useWorkspaceStore();
+  const { loginWithCredentials, createOrgAndUser } = useWorkspaceStore();
 
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
@@ -30,7 +30,7 @@ function LoginContent() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
@@ -38,20 +38,15 @@ function LoginContent() {
     const userClean = emailOrUser.trim().toLowerCase();
     const passClean = password.trim();
 
-    // Check credential condition specified:
-    // "keep the user name as crosstech and the password as crosstech123"
-    setTimeout(() => {
-      if (
-        (userClean === 'crosstech' || userClean === 'crosstech@synergy.io' || userClean === 'crosstech@crosstech.io' || userClean === 'admin') &&
-        passClean === 'crosstech123'
-      ) {
-        login(userClean);
-        router.push('/dashboard');
-      } else {
-        setLoading(false);
-        setError('Invalid credentials. Use username "crosstech" and password "crosstech123"');
-      }
-    }, 400);
+    const result = await loginWithCredentials(userClean, passClean);
+    if (result.success) {
+      router.push('/dashboard');
+    } else {
+      setLoading(false);
+      setError(
+        result.error || 'Invalid credentials. Use username "crosstech" and password "crosstech123"'
+      );
+    }
   };
 
   const handleSignupStep1 = (e: React.FormEvent) => {
@@ -74,7 +69,7 @@ function LoginContent() {
     setSignupStep(2);
   };
 
-  const handleSignupComplete = (e: React.FormEvent) => {
+  const handleSignupComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!orgName.trim()) {
@@ -87,10 +82,20 @@ function LoginContent() {
     }
 
     setLoading(true);
-    setTimeout(() => {
-      createOrgAndUser(name, emailOrUser, orgName, businessName, industry);
+    const result = await createOrgAndUser(
+      name,
+      emailOrUser,
+      orgName,
+      businessName,
+      industry,
+      password
+    );
+    if (result.success) {
       router.push('/dashboard');
-    }, 500);
+    } else {
+      setLoading(false);
+      setError(result.error || 'Failed to create organization workspace.');
+    }
   };
 
   return (

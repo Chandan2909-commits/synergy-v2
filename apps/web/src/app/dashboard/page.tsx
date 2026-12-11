@@ -43,32 +43,46 @@ export default function DashboardPage() {
   >([]);
 
   useEffect(() => {
+    const bizId = business?.id || 'biz-crosstech';
+    const mapPosts = (list: any[]) =>
+      list.map((item: any) => ({
+        id: item.id || `post-${Math.random()}`,
+        title: item.title || item.caption?.slice(0, 36) || 'Carousel Campaign',
+        platform: (item.platforms?.[0] || 'Instagram').toUpperCase(),
+        format: item.slideCount ? `${item.slideCount} Slides` : 'Carousel',
+        scheduledTime: new Date(item.scheduledFor || Date.now()).toLocaleDateString([], {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        status: item.status || 'scheduled',
+        author: 'Code Studio',
+      }));
+
     if (typeof window !== 'undefined') {
-      const key = `synergy_scheduled_posts_${business?.id || 'biz-crosstech'}`;
+      const key = `synergy_scheduled_posts_${bizId}`;
       const saved = localStorage.getItem(key);
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed)) {
-            const mapped = parsed.map((item: any) => ({
-              id: item.id || `post-${Math.random()}`,
-              title: item.title || item.caption?.slice(0, 36) || 'Carousel Campaign',
-              platform: (item.platforms?.[0] || 'Instagram').toUpperCase(),
-              format: item.slideCount ? `${item.slideCount} Slides` : 'Carousel',
-              scheduledTime: new Date(item.scheduledFor || Date.now()).toLocaleDateString([], {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-              status: item.status || 'scheduled',
-              author: 'Code Studio',
-            }));
-            setUpcomingPosts(mapped);
+            setUpcomingPosts(mapPosts(parsed));
           }
         } catch {}
       }
     }
+
+    fetch(`/api/instagram/schedule?businessId=${encodeURIComponent(bizId)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.posts)) {
+          setUpcomingPosts(mapPosts(data.posts));
+        }
+      })
+      .catch(() => {});
   }, [business?.id]);
 
   const kpis = [

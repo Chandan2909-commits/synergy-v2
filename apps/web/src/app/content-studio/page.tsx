@@ -1149,23 +1149,24 @@ export default function ContentStudioPage() {
         );
       };
 
-      // Sync with server storage (tagged with runner & initial status so Playwright bridge won't hijack Extension jobs)
-      if (targetsInstagram) {
-        fetch('/api/instagram/schedule', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: postId,
-            title: postTitle,
-            slides: slidesToPublish,
-            caption: publishCaption,
-            scheduledFor: scheduledIso,
-            platforms: publishTargetPlatforms,
-            status: immediate ? 'publishing' : 'scheduled',
-            runner: hasExtension ? 'extension' : 'playwright',
-          }),
-        }).catch(() => {});
+      // Sync with server storage & Supabase (tagged with runner & initial status so Playwright bridge won't hijack Extension jobs)
+      fetch('/api/instagram/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: postId,
+          businessId: business?.id || 'biz-crosstech',
+          title: postTitle,
+          slides: slidesToPublish,
+          caption: publishCaption,
+          scheduledFor: scheduledIso,
+          platforms: publishTargetPlatforms,
+          status: immediate ? 'publishing' : 'scheduled',
+          runner: hasExtension ? 'extension' : 'playwright',
+        }),
+      }).catch(() => {});
 
+      if (targetsInstagram) {
         // Only queue onto Playwright companion bridge when Extension is NOT active and post is scheduled
         if (!hasExtension && !immediate) {
           fetch('http://127.0.0.1:4545/schedule', {

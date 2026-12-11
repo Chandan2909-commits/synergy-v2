@@ -3,11 +3,11 @@ const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@synergy/types', '@synergy/shared', '@synergy/validation'],
   experimental: {
-    serverComponentsExternalPackages: ['playwright', 'playwright-core'],
+    serverComponentsExternalPackages: ['playwright', 'playwright-core', '@prisma/client', 'prisma'],
   },
   webpack: (config, { isServer }) => {
     if (isServer) {
-      config.externals = [...(config.externals || []), 'playwright', 'playwright-core'];
+      config.externals = [...(config.externals || []), 'playwright', 'playwright-core', '@prisma/client', 'prisma'];
     }
     return config;
   },

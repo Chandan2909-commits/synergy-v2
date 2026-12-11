@@ -185,9 +185,10 @@ export default function TemplatesPage() {
     setTimeout(() => setToastMessage(null), duration);
   }, []);
 
-  // Load persisted custom templates & author profile from localStorage
+  // Load persisted custom templates & author profile from localStorage then sync with Supabase
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let hasLocalAuthor = false;
     try {
       const savedCustom = localStorage.getItem(`synergy_custom_templates_${bizId}`);
       if (savedCustom) {
@@ -201,6 +202,7 @@ export default function TemplatesPage() {
     try {
       const savedAuthor = localStorage.getItem(`synergy_author_profile_${bizId}`);
       if (savedAuthor) {
+        hasLocalAuthor = true;
         setAuthorProfile({ ...DEFAULT_AUTHOR_PROFILE, ...JSON.parse(savedAuthor) });
       } else {
         // Initialize defaults from Brand Kit if available
@@ -216,6 +218,54 @@ export default function TemplatesPage() {
         }
       }
     } catch {}
+
+    let cancelled = false;
+    fetch(`/api/workspace/settings?businessId=${encodeURIComponent(bizId)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        if (
+          data.customTemplates &&
+          typeof data.customTemplates === 'object' &&
+          Object.keys(data.customTemplates).length > 0
+        ) {
+          setCustomTemplates(data.customTemplates);
+          localStorage.setItem(
+            `synergy_custom_templates_${bizId}`,
+            JSON.stringify(data.customTemplates)
+          );
+        }
+        if (data.brandKit) {
+          localStorage.setItem(`synergy_brandkit_${bizId}`, JSON.stringify(data.brandKit));
+        }
+        if (data.globalAiKeys) {
+          localStorage.setItem('synergy_global_ai_keys', JSON.stringify(data.globalAiKeys));
+        }
+        if (Array.isArray(data.personas) && data.personas.length > 0) {
+          localStorage.setItem(`synergy_personas_${bizId}`, JSON.stringify(data.personas));
+        }
+        if (data.authorProfile && Object.keys(data.authorProfile).length > 0) {
+          setAuthorProfile({ ...DEFAULT_AUTHOR_PROFILE, ...data.authorProfile });
+          localStorage.setItem(
+            `synergy_author_profile_${bizId}`,
+            JSON.stringify(data.authorProfile)
+          );
+        } else if (!hasLocalAuthor && data.brandKit) {
+          const brandName = data.brandKit.brandName || business?.name || 'CrossTech';
+          setAuthorProfile({
+            avatar: data.brandKit.iconUrl || data.brandKit.logoUrl || '',
+            name: brandName,
+            handle: `@${brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [bizId, business?.name]);
 
   const persistAuthorProfile = (next: TemplateAuthorProfile) => {
@@ -223,6 +273,11 @@ export default function TemplatesPage() {
     if (typeof window !== 'undefined') {
       localStorage.setItem(`synergy_author_profile_${bizId}`, JSON.stringify(next));
     }
+    fetch('/api/workspace/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ businessId: bizId, authorProfile: next }),
+    }).catch(() => {});
   };
 
   const persistCustomTemplates = (nextMap: Record<string, InhouseTemplate>) => {
@@ -230,6 +285,11 @@ export default function TemplatesPage() {
     if (typeof window !== 'undefined') {
       localStorage.setItem(`synergy_custom_templates_${bizId}`, JSON.stringify(nextMap));
     }
+    fetch('/api/workspace/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ businessId: bizId, customTemplates: nextMap }),
+    }).catch(() => {});
   };
 
   const allTemplatesMap: Record<string, InhouseTemplate> = {
@@ -1089,23 +1149,24 @@ export default function TemplatesPage() {
         );
       };
 
-      // Sync with server storage (tagged with runner & initial status so Playwright bridge won't hijack Extension jobs)
-      if (targetsInstagram) {
-        fetch('/api/instagram/schedule', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: postId,
-            title: postTitle,
-            slides: slidesToPublish,
-            caption: publishCaption,
-            scheduledFor: scheduledIso,
-            platforms: publishPlatforms,
-            status: immediate ? 'publishing' : 'scheduled',
-            runner: hasExtension ? 'extension' : 'playwright',
-          }),
-        }).catch(() => {});
+      // Sync with server storage & Supabase (tagged with runner & initial status so Playwright bridge won't hijack Extension jobs)
+      fetch('/api/instagram/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: postId,
+          businessId: bizId,
+          title: postTitle,
+          slides: slidesToPublish,
+          caption: publishCaption,
+          scheduledFor: scheduledIso,
+          platforms: publishPlatforms,
+          status: immediate ? 'publishing' : 'scheduled',
+          runner: hasExtension ? 'extension' : 'playwright',
+        }),
+      }).catch(() => {});
 
+      if (targetsInstagram) {
         // Only queue onto Playwright companion bridge when Extension is NOT active and post is scheduled
         if (!hasExtension && !immediate) {
           fetch('http://127.0.0.1:4545/schedule', {

@@ -26,10 +26,22 @@ import {
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import {
+  fetchWorkspaceSettingsFromSupabase,
+  saveWorkspaceSettingsToSupabase,
+} from '@/lib/workspaceSync';
 
 export default function SettingsPage() {
-  const { getCurrentBusiness, currentOrganization, setTopbarLoading } = useWorkspaceStore();
+  const { getCurrentBusiness, currentOrganization, updateOrganizationName, setTopbarLoading } =
+    useWorkspaceStore();
   const business = getCurrentBusiness();
+  const [orgLegalName, setOrgLegalName] = useState(currentOrganization?.name || 'CrossTech');
+
+  useEffect(() => {
+    if (currentOrganization?.name) {
+      setOrgLegalName(currentOrganization.name);
+    }
+  }, [currentOrganization?.name]);
 
   const [activeTab, setActiveTab] = useState<'brand-kit' | 'org' | 'ai-keys' | 'social-keys' | 'security'>('brand-kit');
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -100,10 +112,12 @@ export default function SettingsPage() {
     openrouter: '',
   });
 
-  // Load saved settings from localStorage
+  // Load saved settings from localStorage first, then sync with Supabase
   useEffect(() => {
+    const bizId = business?.id || 'biz-crosstech';
+    const orgId = currentOrganization?.id || 'org-crosstech';
+
     if (typeof window !== 'undefined') {
-      const bizId = business?.id || 'biz-crosstech';
       const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
       if (savedBrand) {
         try {
@@ -131,23 +145,78 @@ export default function SettingsPage() {
         } catch {}
       }
     }
-  }, [business?.id]);
 
-  const handleSave = () => {
+    let cancelled = false;
+    fetchWorkspaceSettingsFromSupabase(bizId, orgId)
+      .then((data) => {
+        if (cancelled || !data) return;
+        if (data.brandKit) {
+          setBrandKit((prev) => {
+            const next = { ...prev, ...data.brandKit };
+            if (typeof window !== 'undefined') {
+              localStorage.setItem(`synergy_brandkit_${bizId}`, JSON.stringify(next));
+            }
+            return next;
+          });
+        }
+        if (data.socialCreds && Object.keys(data.socialCreds).length > 0) {
+          setSocialCreds((prev) => {
+            const next = {
+              ...prev,
+              instagram: { ...prev.instagram, ...(data.socialCreds.instagram || {}) },
+              linkedin: { ...prev.linkedin, ...(data.socialCreds.linkedin || {}) },
+              x: { ...prev.x, ...(data.socialCreds.x || {}) },
+            };
+            if (typeof window !== 'undefined') {
+              localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(next));
+            }
+            return next;
+          });
+        }
+        if (data.globalAiKeys) {
+          setGlobalAiKeys((prev) => {
+            const next = { ...prev, ...data.globalAiKeys };
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('synergy_global_ai_keys', JSON.stringify(next));
+            }
+            return next;
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [business?.id, currentOrganization?.id]);
+
+  const handleSave = async () => {
     setTopbarLoading(true);
+    const bizId = business?.id || 'biz-crosstech';
+    const orgId = currentOrganization?.id || 'org-crosstech';
 
     if (typeof window !== 'undefined') {
-      const bizId = business?.id || 'biz-crosstech';
       localStorage.setItem(`synergy_brandkit_${bizId}`, JSON.stringify(brandKit));
       localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(socialCreds));
       localStorage.setItem('synergy_global_ai_keys', JSON.stringify(globalAiKeys));
     }
 
-    setTimeout(() => {
-      setTopbarLoading(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-    }, 500);
+    await saveWorkspaceSettingsToSupabase({
+      businessId: bizId,
+      organizationId: orgId,
+      organizationName: orgLegalName,
+      brandKit,
+      socialCreds,
+      globalAiKeys,
+    });
+
+    if (orgLegalName.trim() && orgLegalName.trim() !== currentOrganization?.name) {
+      await updateOrganizationName(orgLegalName.trim());
+    }
+
+    setTopbarLoading(false);
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
   };
 
   const handleTestPlatform = (platform: 'instagram' | 'linkedin' | 'x') => {
@@ -1007,7 +1076,8 @@ export default function SettingsPage() {
                     <label className="settings-label">Organization Legal Name</label>
                     <input
                       type="text"
-                      defaultValue={currentOrganization.name}
+                      value={orgLegalName}
+                      onChange={(e) => setOrgLegalName(e.target.value)}
                       className="settings-input"
                     />
                   </div>

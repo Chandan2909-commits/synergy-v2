@@ -126,6 +126,9 @@ model BrandKit {
   productsJson        String   @default("[]")
   preferredHashtagsJson String @default("[]")
   restrictionsJson    String   @default("[]")
+  customTemplatesJson String   @default("{}")
+  authorProfileJson   String   @default("{}")
+  aiPersonasJson      String   @default("[]")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

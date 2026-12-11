@@ -6,35 +6,46 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { Business } from '@synergy/types';
 
 export function CreateBusinessModal() {
-  const { isCreateBusinessModalOpen, setCreateBusinessModalOpen, addBusiness } = useWorkspaceStore();
+  const {
+    isCreateBusinessModalOpen,
+    setCreateBusinessModalOpen,
+    addBusiness,
+    currentOrganization,
+  } = useWorkspaceStore();
 
   const [name, setName] = useState('');
   const [industry, setIndustry] = useState('');
   const [description, setDescription] = useState('');
   const [timezone, setTimezone] = useState('America/New_York');
+  const [submitting, setSubmitting] = useState(false);
 
   if (!isCreateBusinessModalOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || submitting) return;
 
+    setSubmitting(true);
     const newBiz: Business = {
       id: `biz-${Date.now()}`,
-      organizationId: 'org-1',
+      organizationId: currentOrganization?.id || 'org-crosstech',
       name: name.trim(),
       slug: name.toLowerCase().replace(/\s+/g, '-'),
-      industry: industry.trim() || 'General Business',
       description: description.trim(),
+      industry: industry.trim() || 'General Business',
       timezone,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
-    addBusiness(newBiz);
-    setName('');
-    setIndustry('');
-    setDescription('');
+    try {
+      await addBusiness(newBiz);
+      setName('');
+      setIndustry('');
+      setDescription('');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

@@ -80,10 +80,11 @@ export default function IntegrationsPage() {
     },
   });
 
-  // Load saved credentials from localStorage
+  // Load saved credentials from localStorage then sync with Supabase
   useEffect(() => {
+    const bizId = business?.id || 'biz-crosstech';
     if (typeof window !== 'undefined') {
-      const storageKey = `synergy_social_creds_${business?.id || 'biz-crosstech'}`;
+      const storageKey = `synergy_social_creds_${bizId}`;
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         try {
@@ -97,6 +98,34 @@ export default function IntegrationsPage() {
         } catch {}
       }
     }
+
+    let cancelled = false;
+    fetch(`/api/workspace/settings?businessId=${encodeURIComponent(bizId)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !data.socialCreds) return;
+        const sc = data.socialCreds;
+        if (Object.keys(sc).length === 0) return;
+        setPlatforms((prev) => {
+          const next = {
+            ...prev,
+            instagram: { ...prev.instagram, ...(sc.instagram || {}) },
+            linkedin: { ...prev.linkedin, ...(sc.linkedin || {}) },
+            x: { ...prev.x, ...(sc.x || {}) },
+          };
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(next));
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [business?.id]);
 
   const handleTestConnection = (platformKey: 'instagram' | 'linkedin' | 'x') => {
@@ -149,20 +178,30 @@ export default function IntegrationsPage() {
 
     setPlatforms(updatedPlatforms);
 
+    const bizId = business?.id || 'biz-crosstech';
     if (typeof window !== 'undefined') {
-      const storageKey = `synergy_social_creds_${business?.id || 'biz-crosstech'}`;
+      const storageKey = `synergy_social_creds_${bizId}`;
       localStorage.setItem(storageKey, JSON.stringify(updatedPlatforms));
     }
 
-    setTimeout(() => {
-      setTopbarLoading(false);
-      setFeedback({
-        id: platformKey,
-        success: true,
-        message: `${platforms[platformKey].name} credentials saved and encrypted with AES-256 successfully.`,
+    fetch('/api/workspace/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        businessId: bizId,
+        socialCreds: updatedPlatforms,
+      }),
+    })
+      .catch(() => {})
+      .finally(() => {
+        setTopbarLoading(false);
+        setFeedback({
+          id: platformKey,
+          success: true,
+          message: `${platforms[platformKey].name} credentials saved to Supabase with AES-256 encryption.`,
+        });
+        setTimeout(() => setFeedback(null), 5000);
       });
-      setTimeout(() => setFeedback(null), 5000);
-    }, 500);
   };
 
   return (

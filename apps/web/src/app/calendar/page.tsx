@@ -102,9 +102,12 @@ export default function CalendarPage() {
       }
     }
 
-    // 2. Fetch from Next.js Schedule API (/api/instagram/schedule)
+    // 2. Fetch from Next.js Schedule API backed by Supabase (/api/instagram/schedule)
     try {
-      const res = await fetch('/api/instagram/schedule');
+      const res = await fetch(
+        `/api/instagram/schedule?businessId=${encodeURIComponent(businessId)}`,
+        { cache: 'no-store' }
+      );
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.posts)) {

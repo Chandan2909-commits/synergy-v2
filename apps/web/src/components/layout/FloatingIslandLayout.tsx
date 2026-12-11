@@ -11,12 +11,18 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 export function FloatingIslandLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated } = useWorkspaceStore();
+  const { isAuthenticated, hydrateWorkspace } = useWorkspaceStore();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (mounted && isAuthenticated) {
+      hydrateWorkspace();
+    }
+  }, [mounted, isAuthenticated, hydrateWorkspace]);
 
   const isAuthPage = pathname === '/login' || pathname === '/signup';
 
