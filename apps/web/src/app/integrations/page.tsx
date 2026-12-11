@@ -6,6 +6,7 @@ import {
   Instagram,
   Linkedin,
   Twitter,
+  AtSign,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
@@ -32,8 +33,11 @@ export default function IntegrationsPage() {
     setShowSecrets((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  // Live status feedback message
+  // Live status feedback message & per-card verification progress bar
   const [feedback, setFeedback] = useState<{ id: string; success: boolean; message: string } | null>(null);
+  const [testProgress, setTestProgress] = useState<
+    Record<string, { percent: number; label: string; status: 'running' | 'success' | 'error' }>
+  >({});
 
   // Platform Credentials and State
   const [platforms, setPlatforms] = useState({
@@ -78,6 +82,19 @@ export default function IntegrationsPage() {
       tokenHealth: 'Not configured',
       permissions: ['tweet.read', 'tweet.write', 'users.read', 'offline.access'],
     },
+    threads: {
+      name: 'Meta Threads Graph API v1.0',
+      accountName: '',
+      accountId: '',
+      appId: '',
+      appSecret: '',
+      accessToken: '',
+      status: 'Not Connected',
+      isConnected: false,
+      lastSync: 'Never',
+      tokenHealth: 'Not configured',
+      permissions: ['threads_basic', 'threads_content_publish', 'threads_delete'],
+    },
   });
 
   // Load saved credentials from localStorage then sync with Supabase
@@ -94,6 +111,7 @@ export default function IntegrationsPage() {
             instagram: { ...prev.instagram, ...(parsed.instagram || {}) },
             linkedin: { ...prev.linkedin, ...(parsed.linkedin || {}) },
             x: { ...prev.x, ...(parsed.x || {}) },
+            threads: { ...prev.threads, ...(parsed.threads || {}) },
           }));
         } catch {}
       }
@@ -114,6 +132,7 @@ export default function IntegrationsPage() {
             instagram: { ...prev.instagram, ...(sc.instagram || {}) },
             linkedin: { ...prev.linkedin, ...(sc.linkedin || {}) },
             x: { ...prev.x, ...(sc.x || {}) },
+            threads: { ...prev.threads, ...(sc.threads || {}) },
           };
           if (typeof window !== 'undefined') {
             localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(next));
@@ -128,32 +147,124 @@ export default function IntegrationsPage() {
     };
   }, [business?.id]);
 
-  const handleTestConnection = (platformKey: 'instagram' | 'linkedin' | 'x') => {
+  const handleTestConnection = async (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads') => {
     setFeedback(null);
     setTopbarLoading(true);
-    const p = platforms[platformKey];
-    const hasKeys = !!(p.accessToken || (p as any).apiKey || (p as any).appId || (p as any).clientId);
+    const creds = platforms[platformKey];
 
-    setTimeout(() => {
-      setTopbarLoading(false);
-      if (hasKeys) {
-        setFeedback({
-          id: platformKey,
-          success: true,
-          message: `Successfully authenticated ${platforms[platformKey].name}! Latency: 98ms. Permissions and scopes verified.`,
-        });
-      } else {
-        setFeedback({
-          id: platformKey,
-          success: false,
-          message: `Please enter API credentials or an Access Token for ${platforms[platformKey].name} before testing.`,
-        });
+    const setStep = (
+      percent: number,
+      label: string,
+      status: 'running' | 'success' | 'error'
+    ) => {
+      setTestProgress((prev) => ({
+        ...prev,
+        [platformKey]: { percent, label, status },
+      }));
+    };
+
+    try {
+      setStep(25, 'Step 1/3: Authenticating credentials with live API...', 'running');
+      const authRes = await fetch('/api/social/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: platformKey, action: 'auth', credentials: creds }),
+      });
+      const authData = await authRes.json();
+      if (!authRes.ok || !authData.success) {
+        throw new Error(authData.error || 'Authentication failed.');
       }
-      setTimeout(() => setFeedback(null), 5000);
-    }, 700);
+
+      setStep(55, 'Step 2/3: Creating live demo post to verify write access...', 'running');
+      const createRes = await fetch('/api/social/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: platformKey,
+          action: 'create_post',
+          accountId: authData.accountId || creds.accountId,
+          credentials: creds,
+        }),
+      });
+      const createData = await createRes.json();
+      if (!createRes.ok || !createData.success) {
+        throw new Error(createData.error || 'Demo post creation failed.');
+      }
+
+      setStep(85, 'Step 3/3: Deleting demo post immediately...', 'running');
+      const delRes = await fetch('/api/social/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: platformKey,
+          action: 'delete_post',
+          postId: createData.postId,
+          credentials: creds,
+        }),
+      });
+      const delData = await delRes.json();
+      if (!delRes.ok || !delData.success) {
+        throw new Error(delData.error || 'Demo post cleanup failed.');
+      }
+
+      setStep(
+        100,
+        `Verified genuine! ${authData.message} • ${delData.message}`,
+        'success'
+      );
+      setFeedback({
+        id: platformKey,
+        success: true,
+        message: `${platforms[platformKey].name} verified: ${authData.message}`,
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Connection verification failed.';
+      setStep(100, `Verification failed: ${msg}`, 'error');
+      setFeedback({
+        id: platformKey,
+        success: false,
+        message: msg,
+      });
+    } finally {
+      setTopbarLoading(false);
+    }
   };
 
-  const handleSavePlatform = (platformKey: 'instagram' | 'linkedin' | 'x') => {
+  const renderVerificationProgress = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads') => {
+    const progress = testProgress[platformKey];
+    if (!progress) return null;
+
+    const barColor =
+      progress.status === 'success'
+        ? 'bg-emerald-500'
+        : progress.status === 'error'
+          ? 'bg-red-500'
+          : 'bg-blue-600';
+
+    const boxStyle =
+      progress.status === 'success'
+        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+        : progress.status === 'error'
+          ? 'bg-red-50 border-red-200 text-red-800'
+          : 'bg-blue-50 border-blue-200 text-blue-800';
+
+    return (
+      <div className={`p-3 rounded-lg border text-xs space-y-2 ${boxStyle}`}>
+        <div className="flex items-center justify-between font-semibold">
+          <span>{progress.label}</span>
+          <span className="font-mono">{progress.percent}%</span>
+        </div>
+        <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden border border-black/5">
+          <div
+            className={`h-full transition-all duration-300 ${barColor}`}
+            style={{ width: `${progress.percent}%` }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const handleSavePlatform = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads') => {
     setFeedback(null);
     setTopbarLoading(true);
 
@@ -380,6 +491,8 @@ export default function IntegrationsPage() {
             </div>
           </div>
 
+          {renderVerificationProgress('instagram')}
+
           {/* Token Health & Granted Permissions */}
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
             <div className="flex items-center gap-3">
@@ -538,6 +651,8 @@ export default function IntegrationsPage() {
               />
             </div>
           </div>
+
+          {renderVerificationProgress('linkedin')}
 
           {/* Token Health & Granted Permissions */}
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
@@ -698,6 +813,8 @@ export default function IntegrationsPage() {
             </div>
           </div>
 
+          {renderVerificationProgress('x')}
+
           {/* Token Health & Granted Permissions */}
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
             <div className="flex items-center gap-3">
@@ -711,6 +828,159 @@ export default function IntegrationsPage() {
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Permissions:</span>
               {platforms.x.permissions.map((p) => (
+                <span key={p} className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
+                  {p}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 4. META THREADS GRAPH API CARD */}
+        <div className="card-surface p-6 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-neutral-900 flex items-center justify-center text-white shadow-sm">
+                <AtSign className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-heading font-bold text-base text-neutral-900">
+                    Threads (Meta Threads Graph API v1.0)
+                  </h3>
+                  <span
+                    className={`badge ${platforms.threads.isConnected ? 'badge-success' : 'badge-neutral'}`}
+                  >
+                    {platforms.threads.status}
+                  </span>
+                </div>
+                <p className="text-xs text-muted mt-0.5">
+                  Publish text &amp; carousel threads directly via Meta Threads Graph API
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleTestConnection('threads')}
+                className="btn btn-secondary text-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Test API Keys</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSavePlatform('threads')}
+                className="btn btn-primary text-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Threads Config</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="settings-label">Threads App ID</label>
+              <input
+                type="text"
+                placeholder="e.g. 102938475610293"
+                value={platforms.threads.appId}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    threads: { ...platforms.threads, appId: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="settings-label flex items-center justify-between">
+                <span>Threads App Secret</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSecret('threads_secret')}
+                  className="text-slate-400 hover:text-slate-700 text-xs flex items-center gap-1 font-normal"
+                >
+                  {showSecrets['threads_secret'] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showSecrets['threads_secret'] ? 'Hide' : 'Show'}</span>
+                </button>
+              </label>
+              <input
+                type={showSecrets['threads_secret'] ? 'text' : 'password'}
+                placeholder="Enter Threads App Secret"
+                value={platforms.threads.appSecret}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    threads: { ...platforms.threads, appSecret: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="settings-label">Threads User ID (Optional)</label>
+              <input
+                type="text"
+                placeholder="Auto-resolved via /me if blank"
+                value={platforms.threads.accountId}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    threads: { ...platforms.threads, accountId: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="settings-label flex items-center justify-between">
+                <span>Threads User Access Token *</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSecret('threads_token')}
+                  className="text-slate-400 hover:text-slate-700 text-xs flex items-center gap-1 font-normal"
+                >
+                  {showSecrets['threads_token'] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showSecrets['threads_token'] ? 'Hide' : 'Show'}</span>
+                </button>
+              </label>
+              <input
+                type={showSecrets['threads_token'] ? 'text' : 'password'}
+                placeholder="THAA..."
+                value={platforms.threads.accessToken}
+                onChange={(e) =>
+                  setPlatforms({
+                    ...platforms,
+                    threads: { ...platforms.threads, accessToken: e.target.value },
+                  })
+                }
+                className="settings-input font-mono"
+              />
+            </div>
+          </div>
+
+          {renderVerificationProgress('threads')}
+
+          {/* Token Health & Granted Permissions */}
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="text-slate-500 font-medium">Token Health:</span>
+              <span className="text-emerald-700 font-semibold">{platforms.threads.tokenHealth}</span>
+              <span className="text-slate-400">•</span>
+              <span className="text-slate-500 font-medium">Last Synced:</span>
+              <span className="text-slate-700 font-semibold">{platforms.threads.lastSync}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold text-slate-400 uppercase">Permissions:</span>
+              {platforms.threads.permissions.map((p) => (
                 <span key={p} className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
                   {p}
                 </span>

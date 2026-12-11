@@ -1,0 +1,403 @@
+import { NextResponse } from 'next/server';
+
+export const dynamic = 'force-dynamic';
+
+type PlatformKey = 'instagram' | 'linkedin' | 'x' | 'threads';
+type StepAction = 'auth' | 'create_post' | 'delete_post';
+
+async function safeJson(res: Response) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text };
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const platform = String(body.platform || '').toLowerCase() as PlatformKey;
+    const action = String(body.action || 'auth') as StepAction;
+    const creds = body.credentials || {};
+    const postId = body.postId ? String(body.postId) : '';
+    const accountId = body.accountId ? String(body.accountId) : String(creds.accountId || '');
+
+    const accessToken = String(creds.accessToken || '').trim();
+    if (!accessToken) {
+      return NextResponse.json(
+        { success: false, error: `Access Token is required to verify ${platform}.` },
+        { status: 400 }
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. THREADS (Meta Threads Graph API v1.0)
+    // -------------------------------------------------------------------------
+    if (platform === 'threads') {
+      if (action === 'auth') {
+        const res = await fetch(
+          `https://graph.threads.net/v1.0/me?fields=id,username&access_token=${encodeURIComponent(accessToken)}`
+        );
+        const data = await safeJson(res);
+        if (!res.ok || data.error) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: data?.error?.message || `Threads auth failed (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          accountId: data.id,
+          username: data.username,
+          message: `Authenticated Threads account @${data.username || data.id}`,
+        });
+      }
+
+      if (action === 'create_post') {
+        const targetId = accountId || 'me';
+        const createRes = await fetch(
+          `https://graph.threads.net/v1.0/${encodeURIComponent(targetId)}/threads`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              media_type: 'TEXT',
+              text: `Synergy API connection check (${new Date().toISOString()}) — auto-deleting`,
+              access_token: accessToken,
+            }),
+          }
+        );
+        const createData = await safeJson(createRes);
+        if (!createRes.ok || createData.error || !createData.id) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                createData?.error?.message ||
+                `Failed to create Threads container (HTTP ${createRes.status})`,
+            },
+            { status: 400 }
+          );
+        }
+
+        const publishRes = await fetch(
+          `https://graph.threads.net/v1.0/${encodeURIComponent(targetId)}/threads_publish`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              creation_id: createData.id,
+              access_token: accessToken,
+            }),
+          }
+        );
+        const publishData = await safeJson(publishRes);
+        if (!publishRes.ok || publishData.error || !publishData.id) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                publishData?.error?.message ||
+                `Failed to publish Threads test post (HTTP ${publishRes.status})`,
+            },
+            { status: 400 }
+          );
+        }
+
+        return NextResponse.json({
+          success: true,
+          postId: publishData.id,
+          message: `Demo Threads post published (ID: ${publishData.id})`,
+        });
+      }
+
+      if (action === 'delete_post') {
+        if (!postId) {
+          return NextResponse.json({ success: true, message: 'No post ID to clean up.' });
+        }
+        const delRes = await fetch(
+          `https://graph.threads.net/v1.0/${encodeURIComponent(postId)}?access_token=${encodeURIComponent(accessToken)}`,
+          { method: 'DELETE' }
+        );
+        const delData = await safeJson(delRes);
+        if (!delRes.ok || delData.error) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                delData?.error?.message ||
+                `Failed to delete demo Threads post (HTTP ${delRes.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          message: `Demo Threads post ${postId} deleted immediately.`,
+        });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. X (TWITTER API v2)
+    // -------------------------------------------------------------------------
+    if (platform === 'x') {
+      if (action === 'auth') {
+        const res = await fetch('https://api.twitter.com/2/users/me', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const data = await safeJson(res);
+        if (!res.ok || data.errors || !data.data?.id) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                data?.detail ||
+                data?.errors?.[0]?.message ||
+                `X auth failed (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          accountId: data.data.id,
+          username: data.data.username,
+          message: `Authenticated X account @${data.data.username}`,
+        });
+      }
+
+      if (action === 'create_post') {
+        const res = await fetch('https://api.twitter.com/2/tweets', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            text: `Synergy API connection check (${Date.now()}) — auto-deleting`,
+          }),
+        });
+        const data = await safeJson(res);
+        if (!res.ok || !data.data?.id) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                data?.detail ||
+                data?.errors?.[0]?.message ||
+                `Failed to create demo tweet (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          postId: data.data.id,
+          message: `Demo post published on X (ID: ${data.data.id})`,
+        });
+      }
+
+      if (action === 'delete_post') {
+        if (!postId) {
+          return NextResponse.json({ success: true, message: 'No tweet ID to clean up.' });
+        }
+        const res = await fetch(`https://api.twitter.com/2/tweets/${encodeURIComponent(postId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const data = await safeJson(res);
+        if (!res.ok || data?.data?.deleted === false) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: data?.detail || `Failed to delete demo tweet (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          message: `Demo tweet ${postId} deleted immediately.`,
+        });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. LINKEDIN (UGC Posts API)
+    // -------------------------------------------------------------------------
+    if (platform === 'linkedin') {
+      if (action === 'auth') {
+        const res = await fetch('https://api.linkedin.com/v2/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const data = await safeJson(res);
+        if (!res.ok || !data.sub) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: data?.message || `LinkedIn auth failed (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          accountId: creds.orgUrn || `urn:li:person:${data.sub}`,
+          username: data.name || data.sub,
+          message: `Authenticated LinkedIn profile (${data.name || data.sub})`,
+        });
+      }
+
+      if (action === 'create_post') {
+        const author = creds.orgUrn || accountId;
+        if (!author) {
+          return NextResponse.json(
+            { success: false, error: 'LinkedIn Author URN is required to create a test post.' },
+            { status: 400 }
+          );
+        }
+        const res = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+            'X-Restli-Protocol-Version': '2.0.0',
+          },
+          body: JSON.stringify({
+            author,
+            lifecycleState: 'PUBLISHED',
+            specificContent: {
+              'com.linkedin.ugc.ShareContent': {
+                shareCommentary: {
+                  text: `Synergy API connection check (${new Date().toISOString()}) — auto-deleting`,
+                },
+                shareMediaCategory: 'NONE',
+              },
+            },
+            visibility: {
+              'com.linkedin.ugc.MemberNetworkVisibility': 'CONNECTIONS',
+            },
+          }),
+        });
+        const data = await safeJson(res);
+        const createdId = res.headers.get('x-restli-id') || data.id;
+        if (!res.ok || !createdId) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: data?.message || `LinkedIn test post failed (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          postId: createdId,
+          message: `Demo LinkedIn post created (ID: ${createdId})`,
+        });
+      }
+
+      if (action === 'delete_post') {
+        if (!postId) {
+          return NextResponse.json({ success: true, message: 'No LinkedIn post ID to delete.' });
+        }
+        const res = await fetch(
+          `https://api.linkedin.com/v2/ugcPosts/${encodeURIComponent(postId)}`,
+          {
+            method: 'DELETE',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'X-Restli-Protocol-Version': '2.0.0',
+            },
+          }
+        );
+        if (!res.ok) {
+          const data = await safeJson(res);
+          return NextResponse.json(
+            {
+              success: false,
+              error: data?.message || `Failed to delete LinkedIn test post (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          message: `Demo LinkedIn post ${postId} deleted immediately.`,
+        });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. INSTAGRAM (Meta Graph API v20.0)
+    // -------------------------------------------------------------------------
+    if (platform === 'instagram') {
+      const targetId = accountId || 'me';
+      if (action === 'auth') {
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(targetId)}?fields=id,username,name&access_token=${encodeURIComponent(accessToken)}`
+        );
+        const data = await safeJson(res);
+        if (!res.ok || data.error || !data.id) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: data?.error?.message || `Instagram Graph auth failed (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          accountId: data.id,
+          username: data.username || data.name,
+          message: `Authenticated Instagram account @${data.username || data.name || data.id}`,
+        });
+      }
+
+      if (action === 'create_post') {
+        // Meta IG Graph API requires media (no text-only feed posts), so verify publishing quota/permissions
+        const res = await fetch(
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(targetId)}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(accessToken)}`
+        );
+        const data = await safeJson(res);
+        if (!res.ok || data.error) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                data?.error?.message ||
+                `Instagram publishing permission check failed (HTTP ${res.status})`,
+            },
+            { status: 400 }
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          postId: 'ig-quota-verified',
+          message: 'Instagram content publishing permission & quota verified.',
+        });
+      }
+
+      if (action === 'delete_post') {
+        return NextResponse.json({
+          success: true,
+          message: 'Instagram publishing readiness confirmed (no orphan post left).',
+        });
+      }
+    }
+
+    return NextResponse.json({ success: false, error: 'Unsupported platform or action' }, { status: 400 });
+  } catch (err: any) {
+    console.error('[Social Test Connection Error]', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Connection test failed' },
+      { status: 500 }
+    );
+  }
+}
