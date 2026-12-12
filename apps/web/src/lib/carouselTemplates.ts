@@ -517,11 +517,18 @@ export function compileTemplateWithVariables(
 
   let output = rawTemplateHtml;
 
-  // 1. Evaluate {{#if key}}...{{/if}} blocks
+  // 1. Evaluate {{#if key}}...{{else}}...{{/if}} and {{#if key}}...{{/if}} blocks
   output = output.replace(
     /\{\{#if\s+([a-zA-Z0-9_]+)\s*\}\}([\s\S]*?)\{\{\/if\}\}/g,
     (_, key: string, inner: string) => {
       const val = (vars[key] || '').trim();
+      const elseMarker = '{{else}}';
+      const elseIdx = inner.indexOf(elseMarker);
+      if (elseIdx !== -1) {
+        const trueBranch = inner.slice(0, elseIdx);
+        const falseBranch = inner.slice(elseIdx + elseMarker.length);
+        return val.length > 0 ? trueBranch : falseBranch;
+      }
       return val.length > 0 ? inner : '';
     }
   );

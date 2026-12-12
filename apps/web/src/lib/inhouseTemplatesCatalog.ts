@@ -35,6 +35,8 @@ const beigeRedCoverHtml = `<style>
   .tablet-stat { font-family: 'Georgia', serif; font-size: 22px; font-weight: 800; color: {{accent}}; }
   .tablet-caption { font-size: 9px; color: #57534e; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
   .slide-footer { display: flex; align-items: center; gap: 12px; font-size: 11px; color: #57534e; font-weight: 500; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .footer-rule { flex: 1; height: 1px; background: #44403c; opacity: 0.55; }
 </style>
 <div class="carousel-slide">
@@ -44,7 +46,7 @@ const beigeRedCoverHtml = `<style>
   </div>
   <div class="hero-wrap">
     <div class="hero-left">
-      <div class="eyebrow">{{name}} Presents</div>
+      <div class="eyebrow brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>{{name}} Presents</span></div>
       <h1 class="headline">{{headline}}</h1>
       <p class="body">{{body}}</p>
     </div>
@@ -56,7 +58,7 @@ const beigeRedCoverHtml = `<style>
     </div>
   </div>
   <div class="slide-footer">
-    <span>{{footer_left}}</span>
+    <span class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>{{footer_left}}</span></span>
     <div class="footer-rule"></div>
   </div>
 </div>`;
@@ -85,6 +87,8 @@ const beigeRedInnerHtml = `<style>
   .headline { font-family: 'Georgia', serif; font-style: italic; font-weight: 800; font-size: 26px; color: {{accent}}; line-height: 1.1; margin: 0 0 12px 0; }
   .body { font-size: 14.5px; color: #3f3b37; line-height: 1.5; margin: 0; font-weight: 400; }
   .slide-footer { display: flex; align-items: center; gap: 12px; font-size: 11px; color: #57534e; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .footer-rule { flex: 1; height: 1px; background: #44403c; opacity: 0.55; }
 </style>
 <div class="carousel-slide">
@@ -106,7 +110,7 @@ const beigeRedInnerHtml = `<style>
   </div>
   <div class="slide-footer">
     <div class="footer-rule"></div>
-    <span>{{footer_left}}</span>
+    <span class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>{{footer_left}}</span></span>
   </div>
 </div>`;
 
@@ -121,6 +125,7 @@ const sageCoverHtml = `<style>
     position: relative; box-sizing: border-box;
   }
   .top-row { display: flex; justify-content: space-between; align-items: center; }
+  .brand-logo { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
   .tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #4b5563; }
   .hero { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
   .kicker { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; color: #111111; }
@@ -135,7 +140,7 @@ const sageCoverHtml = `<style>
 <div class="carousel-slide">
   <div class="top-row">
     <span class="tag">{{tag}}</span>
-    ${SVG_STARBURST_BLACK}
+    {{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{else}}${SVG_STARBURST_BLACK}{{/if}}
   </div>
   <div class="hero">
     <div class="kicker">{{name}} Guide</div>
@@ -157,6 +162,7 @@ const sageStickyInnerHtml = `<style>
     position: relative; box-sizing: border-box;
   }
   .top-row { display: flex; justify-content: space-between; align-items: center; }
+  .brand-logo { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
   .tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #4b5563; }
   .headline { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.22; margin: 10px 0 14px 0; }
   .sticky-card {
@@ -175,7 +181,7 @@ const sageStickyInnerHtml = `<style>
 <div class="carousel-slide">
   <div class="top-row">
     <span class="tag">{{tag}}</span>
-    ${SVG_STARBURST_BLACK}
+    {{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{else}}${SVG_STARBURST_BLACK}{{/if}}
   </div>
   <div>
     <h2 class="headline">{{headline}}</h2>
@@ -204,6 +210,7 @@ const editorialFontHtml = `<style>
   .top-micro { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #3f3f46; font-weight: 600; }
   .center-stack { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto 0; }
   .burst { color: #18181b; font-size: 32px; line-height: 1; }
+  .brand-logo { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
   .headline { font-size: 30px; font-weight: 800; line-height: 1.04; letter-spacing: -0.04em; margin: 0; color: #111827; }
   .highlight-chip {
     background: {{accent}}; color: #18181b; font-weight: 700; font-size: 13px;
@@ -215,7 +222,7 @@ const editorialFontHtml = `<style>
 <div class="carousel-slide">
   <div class="top-micro">{{tag}}</div>
   <div class="center-stack">
-    <div class="burst">✳</div>
+    {{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{else}}<div class="burst">✳</div>{{/if}}
     <h1 class="headline">{{headline}}</h1>
     {{#if stat}}<div class="highlight-chip">[ {{stat}} ]</div>{{/if}}
     <p class="body">{{body}}</p>
@@ -249,11 +256,13 @@ const cobaltGridHtml = `<style>
   .body { font-family: 'Inter', sans-serif; font-size: 13.5px; line-height: 1.5; color: rgba(255,255,255,0.92); margin: 0; font-weight: 400; }
   .swoosh { position: absolute; right: -12px; top: 155px; opacity: 0.92; }
   .slide-footer { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .star-lime { color: {{accent}}; font-size: 18px; margin-right: 6px; }
 </style>
 <div class="carousel-slide">
   <div class="top-row">
-    <span>{{name}}</span>
+    <span class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>{{name}}</span></span>
     <span>{{tag}}</span>
   </div>
   <svg class="swoosh" width="90" height="120" viewBox="0 0 90 120" fill="none"><path d="M12 36C34 4 64 18 46 66C32 104 52 118 88 92" stroke="{{accent}}" stroke-width="7" stroke-linecap="round"/></svg>
@@ -265,7 +274,7 @@ const cobaltGridHtml = `<style>
     <p class="body">{{body}}</p>
   </div>
   <div class="slide-footer">
-    <div><span class="star-lime">✳</span>{{footer_left}}</div>
+    <div class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{else}}<span class="star-lime">✳</span>{{/if}}<span>{{footer_left}}</span></div>
     <span>{{footer_right}}</span>
   </div>
 </div>`;
@@ -280,7 +289,9 @@ const espressoFolderHtml = `<style>
     display: flex; flex-direction: column; justify-content: space-between;
     position: relative; overflow: hidden; box-sizing: border-box;
   }
-  .top-meta { padding: 0 18px 12px 24px; display: flex; justify-content: space-between; font-size: 9.5px; color: #f5efe6; text-transform: uppercase; letter-spacing: 0.08em; line-height: 1.3; }
+  .top-meta { padding: 0 18px 12px 24px; display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; color: #f5efe6; text-transform: uppercase; letter-spacing: 0.08em; line-height: 1.3; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 6px; }
+  .brand-logo-xs { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
   .folder-shell {
     flex: 1; background: #dad1bd; border-top-right-radius: 16px; border-top-left-radius: 16px;
     margin-left: 34px; padding: 20px 22px 22px 22px;
@@ -313,15 +324,14 @@ const espressoFolderHtml = `<style>
 <div class="carousel-slide">
   <div class="top-meta">
     <span>{{tag}}</span>
-    <span>BY: <strong>{{name}}</strong></span>
+    <span class="brand-lockup">{{#if avatar}}<img class="brand-logo-xs" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>BY: <strong>{{name}}</strong></span></span>
   </div>
   <div class="folder-shell">
     <div class="step-tab">{{footer_right}}</div>
     <div class="polaroid">
       <div class="clip-wrap">${SVG_PAPERCLIP}</div>
       <div class="polaroid-inner">
-        {{#if avatar}}<img src="{{avatar}}" alt="{{name}}" />{{/if}}
-        {{#if stat}}<span>{{stat}}</span>{{/if}}
+        {{#if avatar}}<img src="{{avatar}}" alt="{{name}}" />{{else}}<span>{{stat}}</span>{{/if}}
       </div>
     </div>
     <div>
@@ -351,6 +361,8 @@ const neonPaperHtml = `<style>
     background-image: radial-gradient(#09090b 2.2px, transparent 2.2px); background-size: 9px 9px; opacity: 0.45;
   }
   .top-row { display: flex; justify-content: space-between; align-items: center; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .author { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
   .arrow-big { font-size: 28px; font-weight: 800; line-height: 1; }
   .center-wrap { display: flex; flex-direction: column; gap: 10px; z-index: 2; margin: auto 0; }
@@ -363,7 +375,7 @@ const neonPaperHtml = `<style>
 <div class="carousel-slide">
   <div class="halftone-br"></div>
   <div class="top-row">
-    <span class="author">{{name}}</span>
+    <div class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span class="author">{{name}}</span></div>
     <span class="arrow-big">→</span>
   </div>
   <div class="center-wrap">
@@ -391,6 +403,8 @@ const vermillionGridHtml = `<style>
     position: relative; overflow: hidden; box-sizing: border-box;
   }
   .top-row { display: flex; justify-content: space-between; align-items: center; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .author { font-size: 10.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
   .tag-pill { background: #111111; color: #ffffff; padding: 5px 12px; border-radius: 999px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
   .center-wrap { display: flex; flex-direction: column; gap: 12px; margin: auto 0; z-index: 2; }
@@ -406,7 +420,7 @@ const vermillionGridHtml = `<style>
 </style>
 <div class="carousel-slide">
   <div class="top-row">
-    <span class="author">{{name}}</span>
+    <div class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span class="author">{{name}}</span></div>
     <span class="tag-pill">{{tag}}</span>
   </div>
   <div class="center-wrap">
@@ -445,7 +459,9 @@ const tangerineTimelineHtml = `<style>
   .dot { width: 16px; height: 16px; border-radius: 999px; border: 3px solid #0a102e; background: #eb4c25; }
   .dot.filled { background: #ffffff; }
   .line { flex: 1; height: 3px; background: #0a102e; }
-  .foot-meta { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; color: #0a102e; }
+  .foot-meta { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: #0a102e; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 6px; }
+  .brand-logo-sm { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
 </style>
 <div class="carousel-slide">
   <div class="top-row">
@@ -465,7 +481,7 @@ const tangerineTimelineHtml = `<style>
       <div class="dot filled"></div>
     </div>
     <div class="foot-meta" style="margin-top:8px;">
-      <span>{{name}}</span>
+      <span class="brand-lockup">{{#if avatar}}<img class="brand-logo-sm" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>{{name}}</span></span>
       <span>{{footer_left}}</span>
     </div>
   </div>
@@ -487,6 +503,7 @@ const crimsonFounderHtml = `<style>
     background-size: 16px 16px; pointer-events: none;
   }
   .brand-row { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: #111111; }
+  .brand-logo { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
   .brand-mark { width: 16px; height: 16px; border-radius: 4px; background: {{accent}}; display: inline-block; }
   .center-wrap { display: flex; flex-direction: column; gap: 10px; z-index: 2; margin: auto 0; }
   .eyebrow { font-size: 17px; font-weight: 600; color: #111111; letter-spacing: -0.02em; }
@@ -500,7 +517,7 @@ const crimsonFounderHtml = `<style>
 <div class="carousel-slide">
   <div class="aura-grid"></div>
   <div class="brand-row">
-    <span class="brand-mark"></span>
+    {{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{else}}<span class="brand-mark"></span>{{/if}}
     <span>{{name}}</span>
   </div>
   <div class="center-wrap">
@@ -528,7 +545,9 @@ const amberPaperHtml = `<style>
     display: flex; flex-direction: column; justify-content: space-between;
     position: relative; box-sizing: border-box;
   }
-  .top-row { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; color: #18181b; }
+  .top-row { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: #18181b; }
+  .brand-lockup { display: inline-flex; align-items: center; gap: 7px; }
+  .brand-logo { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .center-wrap { display: flex; flex-direction: column; gap: 12px; margin: auto 0; }
   .ribbon {
     background: {{accent}}; color: #09090b; padding: 9px 14px;
@@ -544,7 +563,7 @@ const amberPaperHtml = `<style>
 </style>
 <div class="carousel-slide">
   <div class="top-row">
-    <span>{{name}}</span>
+    <span class="brand-lockup">{{#if avatar}}<img class="brand-logo" src="{{avatar}}" alt="{{name}}" />{{/if}}<span>{{name}}</span></span>
     <span>{{footer_right}}</span>
   </div>
   <div class="center-wrap">

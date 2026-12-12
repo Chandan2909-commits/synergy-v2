@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
 import {
   Palette,
   Sparkles,
@@ -39,7 +38,6 @@ import { PublishCarouselModal } from '@/components/publish/PublishCarouselModal'
 import { ScaledSlidePreview, ScaledImagePreview } from '@/components/templates/ScaledSlidePreview';
 import { CreateTemplateModal } from '@/components/templates/CreateTemplateModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { SocialPlatform } from '@synergy/types';
 import {
   CANVAS_PRESETS,
   CanvasAspectKey,
@@ -56,7 +54,6 @@ import {
   combineHtmlAndCss,
   compileTemplateWithVariables,
   extractSlideDimensions,
-  generateFullCarouselCopyFromAi,
   generateTemplateSlideHtml,
   isValidPngDataUrl,
   renderSlideViaIframe,
@@ -125,18 +122,8 @@ export default function TemplatesPage() {
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // AI Content Objective State
-  const [aiPrompt, setAiPrompt] = useState<string>(
-    'Business fundamentals: sales, pricing, positioning, cash flow, leverage, systems.\nMoney: earning, saving, investing early, income vs. wealth.\nDecisions and mindset: discipline, patience, resilience, harsh truths.'
-  );
-  const [aiTone, setAiTone] = useState<TonePreset>('business');
-  const [aiLength, setAiLength] = useState<LengthPreset>('standard');
-  const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
-    'instagram',
-    'linkedin',
-  ]);
+  // AI State
   const [isGeneratingAi, setIsGeneratingAi] = useState<boolean>(false);
-  const [aiEngineStatus, setAiEngineStatus] = useState<string | null>(null);
 
   // Rewrite Slide with AI Options Panel & Style Variations Picker
   const [isRewritePanelOpen, setIsRewritePanelOpen] = useState<boolean>(false);
@@ -160,6 +147,8 @@ export default function TemplatesPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let hasLocalAuthor = false;
+    let localBrandLogo = '';
+    let localBrandName = '';
     try {
       const savedCustom = localStorage.getItem(`synergy_custom_templates_${bizId}`);
       if (savedCustom) {
@@ -171,22 +160,32 @@ export default function TemplatesPage() {
     } catch {}
 
     try {
+      const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
+      if (savedBrand) {
+        const bk = JSON.parse(savedBrand);
+        localBrandLogo = bk.logoUrl || bk.iconUrl || '';
+        localBrandName = bk.brandName || '';
+      }
+    } catch {}
+
+    try {
       const savedAuthor = localStorage.getItem(`synergy_author_profile_${bizId}`);
       if (savedAuthor) {
         hasLocalAuthor = true;
-        setAuthorProfile({ ...DEFAULT_AUTHOR_PROFILE, ...JSON.parse(savedAuthor) });
-      } else {
+        const parsedAuthor = JSON.parse(savedAuthor);
+        setAuthorProfile({
+          ...DEFAULT_AUTHOR_PROFILE,
+          ...parsedAuthor,
+          avatar: parsedAuthor.avatar || localBrandLogo || '',
+        });
+      } else if (localBrandLogo || localBrandName) {
         // Initialize defaults from Brand Kit if available
-        const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
-        if (savedBrand) {
-          const bk = JSON.parse(savedBrand);
-          const brandName = bk.brandName || business?.name || 'CrossTech';
-          setAuthorProfile({
-            avatar: bk.iconUrl || bk.logoUrl || '',
-            name: brandName,
-            handle: `@${brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
-          });
-        }
+        const brandName = localBrandName || business?.name || 'CrossTech';
+        setAuthorProfile({
+          avatar: localBrandLogo,
+          name: brandName,
+          handle: `@${brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
+        });
       }
     } catch {}
 
@@ -217,19 +216,32 @@ export default function TemplatesPage() {
         if (Array.isArray(data.personas) && data.personas.length > 0) {
           localStorage.setItem(`synergy_personas_${bizId}`, JSON.stringify(data.personas));
         }
+
+        const remoteBrandLogo = data.brandKit?.logoUrl || data.brandKit?.iconUrl || '';
+        const remoteBrandName = data.brandKit?.brandName || business?.name || 'CrossTech';
+
         if (data.authorProfile && Object.keys(data.authorProfile).length > 0) {
-          setAuthorProfile({ ...DEFAULT_AUTHOR_PROFILE, ...data.authorProfile });
+          const mergedAuthor: TemplateAuthorProfile = {
+            ...DEFAULT_AUTHOR_PROFILE,
+            ...data.authorProfile,
+            avatar: data.authorProfile.avatar || remoteBrandLogo || '',
+          };
+          setAuthorProfile(mergedAuthor);
           localStorage.setItem(
             `synergy_author_profile_${bizId}`,
-            JSON.stringify(data.authorProfile)
+            JSON.stringify(mergedAuthor)
           );
         } else if (!hasLocalAuthor && data.brandKit) {
-          const brandName = data.brandKit.brandName || business?.name || 'CrossTech';
           setAuthorProfile({
-            avatar: data.brandKit.iconUrl || data.brandKit.logoUrl || '',
-            name: brandName,
-            handle: `@${brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
+            avatar: remoteBrandLogo,
+            name: remoteBrandName,
+            handle: `@${remoteBrandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
           });
+        } else if (remoteBrandLogo) {
+          setAuthorProfile((prev) => ({
+            ...prev,
+            avatar: prev.avatar || remoteBrandLogo,
+          }));
         }
       })
       .catch(() => {});
@@ -599,100 +611,12 @@ export default function TemplatesPage() {
     showToast('Slide deleted.');
   };
 
-  const togglePlatform = (p: SocialPlatform) => {
-    setSelectedPlatforms((prev) =>
-      prev.includes(p) ? prev.filter((item) => item !== p) : [...prev, p]
-    );
-  };
-
-  // --------------------------------------------------------------------------
-  // GENERATE / REGENERATE ALL SLIDES WITH REAL AI
-  // Strictly updates ONLY variable values — NEVER replaces saved HTML/CSS!
-  // --------------------------------------------------------------------------
-  const handleGenerateAiContent = async () => {
-    const trimmed = aiPrompt.trim();
-    if (!trimmed) return;
-
-    pushVersionSnapshot('Before AI Carousel Generation');
-    setIsGeneratingAi(true);
-    setTopbarLoading(true);
-    setStyleVariations([]);
-
-    try {
-      const { brandKit, aiConfig } = readLocalAiPayload();
-      const res = await fetch('/api/ai/carousel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'generate_carousel',
-          businessId: bizId,
-          prompt: trimmed,
-          slideCount: templateSlides.length || 3,
-          platforms: selectedPlatforms,
-          brandKit,
-          tone: aiTone,
-          length: aiLength,
-          aiConfig,
-        }),
-      });
-
-      const data = await res.json();
-      if (data.success && Array.isArray(data.slides) && data.slides.length > 0) {
-        // CRITICAL: Map ONLY variable fields onto existing slides; preserve customHtml & design 100%!
-        const mergedSlides: InhouseTemplateSlide[] = data.slides.map(
-          (gen: any, idx: number) => {
-            const existing = templateSlides[idx];
-            const preservedHtml = existing
-              ? existing.customHtml
-              : templateSlides[0]?.customHtml || currentTemplate.htmlTemplate || undefined;
-            return {
-              id: existing?.id || `slide-${Date.now()}-${idx}`,
-              title: gen.title || `Slide ${idx + 1}`,
-              tag: gen.tag ?? '',
-              stat: gen.stat ?? '',
-              headline: gen.headline ?? '',
-              body: gen.body ?? '',
-              footerText: gen.footerText ?? '',
-              footerBadge: gen.footerBadge ?? `0${idx + 1} / 0${data.slides.length}`,
-              customHtml: preservedHtml,
-            };
-          }
-        );
-
-        setTemplateSlides(mergedSlides);
-        setActiveSlideIdx(0);
-        setCompiledImages([]);
-        setAiEngineStatus(data.provider || 'AI Engine');
-        showToast(
-          `✨ Generated ${mergedSlides.length} slides via ${data.provider || 'AI'}! Saved HTML & CSS preserved.`
-        );
-      } else {
-        throw new Error(data.error || 'AI generation failed');
-      }
-    } catch (err: any) {
-      console.error('AI generation error:', err);
-      // Structured fallback preserving customHtml
-      const fallback = generateFullCarouselCopyFromAi(
-        trimmed,
-        selectedTemplateId,
-        templateSlides.length || 3,
-        templateSlides
-      );
-      setTemplateSlides(fallback);
-      setCompiledImages([]);
-      showToast('Updated slide variables from your objective (saved HTML preserved).');
-    } finally {
-      setIsGeneratingAi(false);
-      setTopbarLoading(false);
-    }
-  };
-
   // --------------------------------------------------------------------------
   // REWRITE / RESTYLE CURRENT SLIDE WITH AI
   // Respects Lock Design toggle, Tone presets, Length, & generates 3 CSS variations
   // --------------------------------------------------------------------------
   const handleExecuteRewriteSlide = async () => {
-    const trimmed = aiPrompt.trim() || currentSlide.headline;
+    const trimmed = rewriteInstruction.trim() || currentSlide.headline;
     const effectiveAction: RewriteAction = isDesignLocked ? 'text_only' : rewriteAction;
 
     pushVersionSnapshot(
@@ -731,7 +655,7 @@ export default function TemplatesPage() {
           currentHtml: activeRawHtml,
           canvasWidth,
           canvasHeight,
-          platforms: selectedPlatforms,
+          platforms: ['instagram', 'linkedin'],
           brandKit,
           aiConfig,
         }),
@@ -770,7 +694,6 @@ export default function TemplatesPage() {
               : `✨ Slide ${activeSlideIdx + 1} updated via ${data.provider || 'AI'}!`
           );
         }
-        setAiEngineStatus(data.provider || 'AI Engine');
       }
     } catch (err) {
       console.error('Rewrite slide error:', err);
@@ -1176,120 +1099,8 @@ export default function TemplatesPage() {
           ======================================================================== */}
       <div id="template-editor-section" className="pt-2 space-y-4">
         <div className="grid grid-cols-12 gap-6 items-start">
-          {/* Left Column: AI Objective + Author Profile + Slide Editor */}
+          {/* Left Column: Author Profile + Slide Editor */}
           <div className="col-span-12 lg:col-span-7 space-y-4">
-            {/* AI Carousel Content Objective Card */}
-            <div className="card p-5 space-y-3.5 bg-gradient-to-b from-white via-white to-slate-50/70 border border-slate-200/90 shadow-sm relative overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <span className="text-xs font-bold uppercase tracking-wider text-neutral-800 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-purple-600" />
-                  <span>Content Objective &amp; Prompt</span>
-                </span>
-
-                <div className="flex items-center gap-2">
-                  {aiEngineStatus && (
-                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                      {aiEngineStatus}
-                    </span>
-                  )}
-                  <Link
-                    href="/settings"
-                    className="text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1.5"
-                    title="Configure LLM API keys or Brand Kit in Settings"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Brand Kit Active</span>
-                  </Link>
-                </div>
-              </div>
-
-              <textarea
-                rows={3}
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                className="w-full p-3.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-neutral-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 outline-none transition-all resize-y shadow-sm placeholder:text-slate-400 leading-relaxed"
-                placeholder="Paste your content objective, topics, or pillars (e.g. Slide 1: Business fundamentals, Slide 2: Money, Slide 3: Mindset)..."
-              />
-
-              {/* Tone & Length & Platform Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-wrap items-center gap-3">
-                  {/* Target Platforms */}
-                  <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                      Platforms
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {(['instagram', 'linkedin', 'x'] as SocialPlatform[]).map((p) => {
-                        const isSelected = selectedPlatforms.includes(p);
-                        return (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => togglePlatform(p)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all border ${
-                              isSelected
-                                ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {p === 'x' ? 'X' : p.charAt(0).toUpperCase() + p.slice(1)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Tone Preset */}
-                  <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                      Tone
-                    </span>
-                    <select
-                      value={aiTone}
-                      onChange={(e) => setAiTone(e.target.value as TonePreset)}
-                      className="h-7 px-2 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-600"
-                    >
-                      <option value="business">Business</option>
-                      <option value="harsh_truth">Harsh Truth</option>
-                      <option value="motivational">Motivational</option>
-                      <option value="analytical">Analytical</option>
-                    </select>
-                  </div>
-
-                  {/* Length Preset */}
-                  <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                      Length
-                    </span>
-                    <select
-                      value={aiLength}
-                      onChange={(e) => setAiLength(e.target.value as LengthPreset)}
-                      className="h-7 px-2 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-600"
-                    >
-                      <option value="shorter">Shorter</option>
-                      <option value="standard">Standard</option>
-                      <option value="longer">Longer</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Generate / Regenerate Button */}
-                <div className="flex items-center gap-2 self-end sm:self-center">
-                  <button
-                    type="button"
-                    onClick={handleGenerateAiContent}
-                    disabled={isGeneratingAi || !aiPrompt.trim()}
-                    className="btn btn-primary text-xs flex items-center gap-2 py-2 px-4 shadow-md bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold disabled:opacity-50 transition-all"
-                    title="Fills only slide variables ({{tag}}, {{headline}}, {{body}}, {{footer_left}}). Never overwrites your saved HTML/CSS."
-                  >
-                    <Sparkles className={`w-3.5 h-3.5 ${isGeneratingAi ? 'animate-spin' : ''}`} />
-                    <span>{isGeneratingAi ? 'Generating...' : 'Generate / Regenerate Variables'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
             {/* Author / Profile Identity Bar ({{avatar}}, {{name}}, {{handle}}) */}
             <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
               <div className="flex items-center justify-between">
@@ -1384,7 +1195,7 @@ export default function TemplatesPage() {
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                      Avatar DP ({'{{avatar}}'})
+                      Brand Logo / Avatar ({'{{avatar}}'})
                     </label>
                     <div className="flex items-center gap-1.5">
                       <input
