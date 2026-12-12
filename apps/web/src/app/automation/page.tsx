@@ -18,6 +18,8 @@ import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { ApprovalMode } from '@synergy/types';
 
+type PlatformFormatMode = 'carousel' | 'text_only' | 'both';
+
 interface AutomationWorkflowItem {
   id: string;
   businessId: string;
@@ -26,6 +28,7 @@ interface AutomationWorkflowItem {
   triggerType: string;
   slots: string[];
   targetPlatforms: string[];
+  platformFormats: Record<string, PlatformFormatMode>;
   topics: string[];
   personas: string[];
   approvalMode: ApprovalMode;
@@ -33,6 +36,13 @@ interface AutomationWorkflowItem {
   budgetUsd: number;
   currentSpendUsd: number;
   lastRunAt: string | null;
+}
+
+interface WorkflowProgressState {
+  percent: number;
+  label: string;
+  status: 'running' | 'success' | 'error';
+  logs: string[];
 }
 
 export default function AutomationPage() {
@@ -43,6 +53,11 @@ export default function AutomationPage() {
   const [workflows, setWorkflows] = useState<AutomationWorkflowItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [runningId, setRunningId] = useState<string | null>(null);
+  const [workflowProgress, setWorkflowProgress] = useState<
+    Record<string, WorkflowProgressState>
+  >({});
+  const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [copiedLogs, setCopiedLogs] = useState<Record<string, boolean>>({});
   const [triggerStatus, setTriggerStatus] = useState<string | null>(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
@@ -55,6 +70,15 @@ export default function AutomationPage() {
     'Industry insights\nCommon mistakes\nGrowth framework\nCase study metrics\nFounder lesson'
   );
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['instagram']);
+  const [newPlatformFormats, setNewPlatformFormats] = useState<
+    Record<string, PlatformFormatMode>
+  >({
+    instagram: 'carousel',
+    threads: 'both',
+    x: 'both',
+    facebook: 'carousel',
+    linkedin: 'text_only',
+  });
 
   const loadWorkflows = useCallback(async () => {
     setLoading(true);
@@ -127,6 +151,23 @@ export default function AutomationPage() {
     }).catch(() => {});
   };
 
+  const handleChangePlatformFormat = async (
+    wf: AutomationWorkflowItem,
+    platform: string,
+    mode: PlatformFormatMode
+  ) => {
+    if (platform === 'instagram') return; // Instagram always carousel
+    const nextFormats = { ...(wf.platformFormats || {}), [platform]: mode };
+    setWorkflows((prev) =>
+      prev.map((w) => (w.id === wf.id ? { ...w, platformFormats: nextFormats } : w))
+    );
+    await fetch('/api/automation', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: wf.id, platformFormats: nextFormats }),
+    }).catch(() => {});
+  };
+
   const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWfName.trim()) return;
@@ -152,6 +193,7 @@ export default function AutomationPage() {
         slots,
         topics,
         targetPlatforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['instagram'],
+        platformFormats: newPlatformFormats,
         approvalMode: 'full_auto',
         isActive: true,
       }),
@@ -176,24 +218,88 @@ export default function AutomationPage() {
     setTriggerStatus(null);
     setRunningId(wf.id);
     setTopbarLoading(true);
+    const logs: string[] = [];
+
+    const setStep = (
+      percent: number,
+      label: string,
+      status: 'running' | 'success' | 'error',
+      logLine?: string
+    ) => {
+      if (logLine) logs.push(`[${new Date().toLocaleTimeString()}] ${logLine}`);
+      setWorkflowProgress((prev) => ({
+        ...prev,
+        [wf.id]: { percent, label, status, logs: [...logs] },
+      }));
+    };
+
     try {
-      const res = await fetch('/api/cron/autopilot', {
+      setStep(
+        20,
+        'Step 1/3: Reading Brand Identity & generating AI carousel + text posts...',
+        'running',
+        `POST /api/cron/autopilot (step=generate, workflow=${wf.name})`
+      );
+
+      const genRes = await fetch('/api/cron/autopilot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workflowId: wf.id }),
+        body: JSON.stringify({ workflowId: wf.id, step: 'generate' }),
       });
-      const data = await res.json();
-      const firstRun = data?.autopilotRuns?.[0];
-      if (!res.ok || !data?.success) {
-        setTriggerStatus(`Autopilot error: ${data?.error || 'Execution failed'}`);
-      } else {
-        setTriggerStatus(
-          firstRun?.message || `Executed "${wf.name}" — check Post History in Calendar.`
-        );
-        await loadWorkflows();
+      const genData = await genRes.json();
+      if (!genRes.ok || !genData?.success) {
+        logs.push(JSON.stringify(genData, null, 2));
+        throw new Error(genData?.error || 'Failed to generate & render slides.');
       }
+
+      setStep(
+        60,
+        `Step 2/3: Rendered ${genData.slidesCount} JPEG slides ("${genData.title}"). Publishing via API...`,
+        'running',
+        `Rendered ${genData.slidesCount} slides for topic "${genData.chosenTopic}".`
+      );
+
+      const pubRes = await fetch('/api/cron/autopilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workflowId: wf.id,
+          step: 'publish',
+          title: genData.title,
+          caption: genData.caption,
+          textPost: genData.textPost,
+          jpegSlides: genData.jpegSlides,
+          chosenTopic: genData.chosenTopic,
+        }),
+      });
+      const pubData = await pubRes.json();
+      logs.push(JSON.stringify(pubData, null, 2));
+
+      if (!pubRes.ok || !pubData?.success) {
+        throw new Error(pubData?.error || pubData?.message || 'Publishing failed.');
+      }
+
+      setStep(
+        100,
+        `Step 3/3: ${pubData.message || 'Posted successfully!'} Resetting progress...`,
+        'success',
+        `Completed: ${pubData.message}`
+      );
+      setTriggerStatus(pubData.message || `Executed "${wf.name}" — saved to Post History.`);
+      await loadWorkflows();
+
+      // Reset progress bar cleanly after showing 100% confirmation
+      setTimeout(() => {
+        setWorkflowProgress((prev) => {
+          const copy = { ...prev };
+          delete copy[wf.id];
+          return copy;
+        });
+      }, 2800);
     } catch (err: any) {
-      setTriggerStatus(`Autopilot failed: ${err?.message || 'Network error'}`);
+      const msg = err?.message || 'Autopilot execution failed.';
+      setStep(100, `Workflow error: ${msg}`, 'error', `ERROR: ${msg}`);
+      setTriggerStatus(`Autopilot error: ${msg}`);
     } finally {
       setRunningId(null);
       setTopbarLoading(false);
@@ -206,12 +312,18 @@ export default function AutomationPage() {
       ? `${window.location.origin}/api/cron/autopilot`
       : 'https://synergyapp.crosstechsolutions.in/api/cron/autopilot';
 
+  const formatLabel = (mode: PlatformFormatMode) => {
+    if (mode === 'carousel') return 'Carousel Only';
+    if (mode === 'text_only') return 'Text Only';
+    return 'Carousel + Text';
+  };
+
   return (
     <div className="animate-page-enter space-y-5">
       <SignatureHeroCard
         tagBadge={`${business?.name || 'CrossTech'} • Autonomous Autopilot`}
         title="Autonomous 5x/Day Engine & Workflows"
-        description="Run unattended 5 posts/day with server-rendered Brand Kit carousels published directly via official Social APIs."
+        description="Run unattended 5 posts/day with Brand Kit context read from Supabase: Instagram gets Carousels, while Threads & X support both Carousels and Text-Only posts."
         primaryAction={
           <button
             type="button"
@@ -352,108 +464,209 @@ export default function AutomationPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {workflows.map((wf) => (
-              <div key={wf.id} className="card p-6 space-y-4">
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h4 className="font-heading font-bold text-base text-neutral-900">
-                        {wf.name}
-                      </h4>
+            {workflows.map((wf) => {
+              const progress = workflowProgress[wf.id];
+              const isExpanded = !!expandedLogs[wf.id];
+
+              return (
+                <div key={wf.id} className="card p-6 space-y-4">
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-3">
+                        <h4 className="font-heading font-bold text-base text-neutral-900">
+                          {wf.name}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(wf)}
+                          className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-pill border inline-flex items-center gap-1 cursor-pointer ${
+                            wf.isActive
+                              ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                              : 'text-slate-600 bg-slate-100 border-slate-200'
+                          }`}
+                        >
+                          <Power className="w-3 h-3" />
+                          <span>{wf.isActive ? 'Autopilot ON' : 'Paused'}</span>
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
+                        {wf.description}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleToggleActive(wf)}
-                        className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-pill border inline-flex items-center gap-1 cursor-pointer ${
-                          wf.isActive
-                            ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                            : 'text-slate-600 bg-slate-100 border-slate-200'
-                        }`}
+                        disabled={runningId === wf.id}
+                        onClick={() => handleTriggerManual(wf)}
+                        className="btn btn-primary text-xs cursor-pointer"
                       >
-                        <Power className="w-3 h-3" />
-                        <span>{wf.isActive ? 'Autopilot ON' : 'Paused'}</span>
+                        {runningId === wf.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Play className="w-3 h-3" />
+                        )}
+                        <span>
+                          {runningId === wf.id ? 'Executing...' : 'Run 1 Slot Now'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWorkflow(wf.id)}
+                        className="btn btn-secondary text-xs text-rose-700 hover:bg-rose-50"
+                        title="Delete workflow"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-                      {wf.description}
-                    </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={runningId === wf.id}
-                      onClick={() => handleTriggerManual(wf)}
-                      className="btn btn-primary text-xs cursor-pointer"
+                  {/* Live Workflow Progress Bar (auto-resets once posted) */}
+                  {progress && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs space-y-2 ${
+                        progress.status === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : progress.status === 'error'
+                            ? 'bg-red-50 border-red-200 text-red-900'
+                            : 'bg-blue-50 border-blue-200 text-blue-900'
+                      }`}
                     >
-                      {runningId === wf.id ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Play className="w-3 h-3" />
+                      <div className="flex items-center justify-between gap-2 font-semibold">
+                        <span className="truncate">{progress.label}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono">{progress.percent}%</span>
+                          {progress.logs.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(progress.logs.join('\n'));
+                                  setCopiedLogs((prev) => ({ ...prev, [wf.id]: true }));
+                                  setTimeout(
+                                    () => setCopiedLogs((prev) => ({ ...prev, [wf.id]: false })),
+                                    1800
+                                  );
+                                }}
+                                className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px]"
+                              >
+                                {copiedLogs[wf.id] ? 'Copied!' : 'Copy Logs'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedLogs((prev) => ({
+                                    ...prev,
+                                    [wf.id]: !prev[wf.id],
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px]"
+                              >
+                                {isExpanded ? 'Hide Logs' : 'Expand Logs'}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden border border-black/5">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            progress.status === 'success'
+                              ? 'bg-emerald-500'
+                              : progress.status === 'error'
+                                ? 'bg-red-500'
+                                : 'bg-blue-600'
+                          }`}
+                          style={{ width: `${progress.percent}%` }}
+                        />
+                      </div>
+                      {isExpanded && progress.logs.length > 0 && (
+                        <pre className="p-2.5 rounded bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-56 overflow-y-auto whitespace-pre-wrap">
+                          {progress.logs.join('\n')}
+                        </pre>
                       )}
-                      <span>
-                        {runningId === wf.id ? 'Generating & Posting...' : 'Run 1 Slot Now'}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-3.5 bg-slate-50 rounded-xl border border-border text-xs">
+                    <div className="space-y-1">
+                      <span className="text-slate-400 font-bold uppercase text-[10px] block">
+                        Daily Slots UTC ({wf.slots.length}/day)
                       </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWorkflow(wf.id)}
-                      className="btn btn-secondary text-xs text-rose-700 hover:bg-rose-50"
-                      title="Delete workflow"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+                      <input
+                        type="text"
+                        defaultValue={wf.slots.join(', ')}
+                        onBlur={(e) => handleUpdateSlots(wf, e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-neutral-900"
+                      />
+                    </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-3.5 bg-slate-50 rounded-xl border border-border text-xs">
-                  <div className="space-y-1">
-                    <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Daily Slots UTC ({wf.slots.length}/day)
-                    </span>
-                    <input
-                      type="text"
-                      defaultValue={wf.slots.join(', ')}
-                      onBlur={(e) => handleUpdateSlots(wf, e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-neutral-900"
-                    />
-                  </div>
+                    <div className="space-y-1.5">
+                      <span className="text-slate-400 font-bold uppercase text-[10px] block">
+                        Target Profiles &amp; Posting Format
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {['instagram', 'threads', 'x', 'facebook', 'linkedin'].map((plat) => {
+                          const on = wf.targetPlatforms.includes(plat);
+                          const fmt: PlatformFormatMode =
+                            plat === 'instagram'
+                              ? 'carousel'
+                              : wf.platformFormats?.[plat] || 'carousel';
+                          return (
+                            <div key={plat} className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePlatform(wf, plat)}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                                  on
+                                    ? 'bg-neutral-900 text-white border-neutral-900'
+                                    : 'bg-white text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {plat}
+                              </button>
+                              {on && plat === 'instagram' && (
+                                <span className="text-[10px] font-mono text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded border border-pink-200">
+                                  Carousel
+                                </span>
+                              )}
+                              {on && (plat === 'threads' || plat === 'x' || plat === 'facebook' || plat === 'linkedin') && (
+                                <select
+                                  value={fmt}
+                                  onChange={(e) =>
+                                    handleChangePlatformFormat(
+                                      wf,
+                                      plat,
+                                      e.target.value as PlatformFormatMode
+                                    )
+                                  }
+                                  className="text-[10px] font-mono bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-700"
+                                >
+                                  <option value="carousel">Carousel</option>
+                                  <option value="text_only">Text Only</option>
+                                  {(plat === 'threads' || plat === 'x') && (
+                                    <option value="both">Carousel + Text</option>
+                                  )}
+                                </select>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                  <div className="space-y-1">
-                    <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Target Profiles
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {['instagram', 'threads', 'facebook', 'linkedin', 'x'].map((plat) => {
-                        const on = wf.targetPlatforms.includes(plat);
-                        return (
-                          <button
-                            key={plat}
-                            type="button"
-                            onClick={() => handleTogglePlatform(wf, plat)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                              on
-                                ? 'bg-neutral-900 text-white border-neutral-900'
-                                : 'bg-white text-slate-500 border-slate-200'
-                            }`}
-                          >
-                            {plat}
-                          </button>
-                        );
-                      })}
+                    <div className="space-y-1">
+                      <span className="text-slate-400 font-bold uppercase text-[10px] block">
+                        Last Autopilot Run
+                      </span>
+                      <span className="font-semibold text-slate-800 block pt-1">
+                        {wf.lastRunAt ? new Date(wf.lastRunAt).toLocaleString() : 'Never run yet'}
+                      </span>
                     </div>
                   </div>
-
-                  <div className="space-y-1">
-                    <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Last Autopilot Run
-                    </span>
-                    <span className="font-semibold text-slate-800 block pt-1">
-                      {wf.lastRunAt ? new Date(wf.lastRunAt).toLocaleString() : 'Never run yet'}
-                    </span>
-                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -475,7 +688,7 @@ export default function AutomationPage() {
                   required
                   value={newWfName}
                   onChange={(e) => setNewWfName(e.target.value)}
-                  placeholder="e.g. Daily 5x Instagram Carousel Engine"
+                  placeholder="e.g. Daily 5x Instagram + Threads + X Engine"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-neutral-900"
                 />
               </div>
@@ -504,32 +717,59 @@ export default function AutomationPage() {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Target Social Profiles
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Target Social Profiles &amp; Formats
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {['instagram', 'threads', 'facebook', 'linkedin', 'x'].map((plat) => {
+                  {['instagram', 'threads', 'x', 'facebook', 'linkedin'].map((plat) => {
                     const isChecked = selectedPlatforms.includes(plat);
+                    const fmt =
+                      plat === 'instagram' ? 'carousel' : newPlatformFormats[plat] || 'carousel';
                     return (
-                      <button
-                        type="button"
-                        key={plat}
-                        onClick={() => {
-                          setSelectedPlatforms((prev) =>
-                            prev.includes(plat)
-                              ? prev.filter((p) => p !== plat)
-                              : [...prev, plat]
-                          );
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase border cursor-pointer ${
-                          isChecked
-                            ? 'bg-neutral-900 text-white border-neutral-900'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {plat}
-                      </button>
+                      <div key={plat} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPlatforms((prev) =>
+                              prev.includes(plat)
+                                ? prev.filter((p) => p !== plat)
+                                : [...prev, plat]
+                            );
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase border cursor-pointer ${
+                            isChecked
+                              ? 'bg-neutral-900 text-white border-neutral-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {plat}
+                        </button>
+                        {isChecked && plat === 'instagram' && (
+                          <span className="text-[10px] font-mono text-pink-700 bg-pink-50 px-2 py-1 rounded border border-pink-200">
+                            Carousel Only
+                          </span>
+                        )}
+                        {isChecked && plat !== 'instagram' && (
+                          <select
+                            value={fmt}
+                            onChange={(e) =>
+                              setNewPlatformFormats((prev) => ({
+                                ...prev,
+                                [plat]: e.target.value as PlatformFormatMode,
+                              }))
+                            }
+                            className="text-[11px] font-mono bg-white border border-slate-300 rounded px-2 py-1 text-slate-800"
+                            title={formatLabel(fmt)}
+                          >
+                            <option value="carousel">Carousel</option>
+                            <option value="text_only">Text Only</option>
+                            {(plat === 'threads' || plat === 'x') && (
+                              <option value="both">Carousel + Text</option>
+                            )}
+                          </select>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -554,7 +794,6 @@ export default function AutomationPage() {
           </div>
         </div>
       )}
-
     </div>
   );
 }

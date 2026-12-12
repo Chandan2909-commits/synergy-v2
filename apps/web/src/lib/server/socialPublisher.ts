@@ -1,11 +1,14 @@
+import crypto from 'crypto';
 import { prisma } from './prisma';
 import { getSocialCredsForBusiness, resolveBusinessRecord, safeJsonParse } from './workspaceDb';
 
 export type PublishPlatform = 'instagram' | 'facebook' | 'threads' | 'linkedin' | 'x';
+export type PlatformContentFormat = 'carousel' | 'text_only' | 'both';
 
 export interface PlatformPublishResult {
   platform: PublishPlatform;
   success: boolean;
+  formatUsed?: 'carousel' | 'text_only';
   externalPostId?: string;
   permalink?: string;
   error?: string;
@@ -312,7 +315,8 @@ async function publishToInstagramApi(
 async function publishToThreadsApi(
   creds: Record<string, any>,
   imageUrls: string[],
-  caption: string
+  caption: string,
+  textOnly = false
 ): Promise<PlatformPublishResult> {
   const accessToken = String(creds.accessToken || '').trim();
   if (!accessToken) {
@@ -337,15 +341,16 @@ async function publishToThreadsApi(
     username = meData.username || username;
   }
 
+  const effectiveImages = textOnly ? [] : imageUrls;
   let creationId = '';
-  if (imageUrls.length <= 1) {
+  if (effectiveImages.length <= 1) {
     const res = await fetch(`https://graph.threads.net/v1.0/${encodeURIComponent(userId)}/threads`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        media_type: imageUrls[0] ? 'IMAGE' : 'TEXT',
-        ...(imageUrls[0] ? { image_url: imageUrls[0] } : {}),
-        text: caption,
+        media_type: effectiveImages[0] ? 'IMAGE' : 'TEXT',
+        ...(effectiveImages[0] ? { image_url: effectiveImages[0] } : {}),
+        text: caption.slice(0, 500),
         access_token: accessToken,
       }),
     });
@@ -360,7 +365,7 @@ async function publishToThreadsApi(
     creationId = data.id;
   } else {
     const childIds: string[] = [];
-    for (const imgUrl of imageUrls.slice(0, 10)) {
+    for (const imgUrl of effectiveImages.slice(0, 10)) {
       const childRes = await fetch(
         `https://graph.threads.net/v1.0/${encodeURIComponent(userId)}/threads`,
         {
@@ -394,7 +399,7 @@ async function publishToThreadsApi(
         body: JSON.stringify({
           media_type: 'CAROUSEL',
           children: childIds.join(','),
-          text: caption,
+          text: caption.slice(0, 500),
           access_token: accessToken,
         }),
       }
@@ -434,6 +439,7 @@ async function publishToThreadsApi(
   return {
     platform: 'threads',
     success: true,
+    formatUsed: effectiveImages.length > 0 ? 'carousel' : 'text_only',
     externalPostId: String(pubData.id),
     accountName: username ? `@${username}` : userId,
     publishedAt: new Date().toISOString(),
@@ -591,13 +597,94 @@ async function publishToLinkedInApi(
   };
 }
 
+function buildOAuth1Header(
+  method: string,
+  url: string,
+  consumerKey: string,
+  consumerSecret: string,
+  token: string,
+  tokenSecret: string
+) {
+  const oauthParams: Record<string, string> = {
+    oauth_consumer_key: consumerKey,
+    oauth_nonce: crypto.randomBytes(16).toString('hex'),
+    oauth_signature_method: 'HMAC-SHA1',
+    oauth_timestamp: Math.floor(Date.now() / 1000).toString(),
+    oauth_token: token,
+    oauth_version: '1.0',
+  };
+  const enc = (s: string) =>
+    encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  const paramStr = Object.keys(oauthParams)
+    .sort()
+    .map((k) => `${enc(k)}=${enc(oauthParams[k])}`)
+    .join('&');
+  const baseStr = `${method.toUpperCase()}&${enc(url)}&${enc(paramStr)}`;
+  const signingKey = `${enc(consumerSecret)}&${enc(tokenSecret)}`;
+  oauthParams.oauth_signature = crypto
+    .createHmac('sha1', signingKey)
+    .update(baseStr)
+    .digest('base64');
+
+  return (
+    'OAuth ' +
+    Object.keys(oauthParams)
+      .sort()
+      .map((k) => `${enc(k)}="${enc(oauthParams[k])}"`)
+      .join(', ')
+  );
+}
+
 async function publishToXApi(
   creds: Record<string, any>,
-  caption: string
+  imageUrls: string[],
+  caption: string,
+  textOnly = false
 ): Promise<PlatformPublishResult> {
   const accessToken = String(creds.accessToken || '').trim();
   if (!accessToken) {
     return { platform: 'x', success: false, error: 'X Bearer/OAuth Access Token is missing.' };
+  }
+
+  const mediaIds: string[] = [];
+  if (!textOnly && imageUrls.length > 0 && creds.apiKey && creds.apiSecret && creds.clientSecret) {
+    // Attempt Twitter v1.1 media upload for up to 4 carousel slides when OAuth 1.0a keys exist
+    for (const imgUrl of imageUrls.slice(0, 4)) {
+      try {
+        const imgRes = await fetch(imgUrl);
+        if (!imgRes.ok) continue;
+        const b64 = Buffer.from(await imgRes.arrayBuffer()).toString('base64');
+        const uploadUrl = 'https://upload.twitter.com/1.1/media/upload.json';
+        const authHeader = buildOAuth1Header(
+          'POST',
+          uploadUrl,
+          String(creds.apiKey),
+          String(creds.apiSecret),
+          accessToken,
+          String(creds.clientSecret)
+        );
+        const form = new URLSearchParams({ media_data: b64 });
+        const upRes = await fetch(uploadUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        });
+        const upData = await safeJson(upRes);
+        if (upRes.ok && upData?.media_id_string) {
+          mediaIds.push(String(upData.media_id_string));
+        }
+      } catch {}
+    }
+  }
+
+  const tweetPayload: Record<string, any> = {
+    text: caption.slice(0, 280),
+  };
+  if (mediaIds.length > 0) {
+    tweetPayload.media = { media_ids: mediaIds };
   }
 
   const res = await fetch('https://api.twitter.com/2/tweets', {
@@ -606,7 +693,7 @@ async function publishToXApi(
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ text: caption.slice(0, 280) }),
+    body: JSON.stringify(tweetPayload),
   });
   const data = await safeJson(res);
   if (!res.ok || !data?.data?.id) {
@@ -620,6 +707,7 @@ async function publishToXApi(
   return {
     platform: 'x',
     success: true,
+    formatUsed: mediaIds.length > 0 ? 'carousel' : 'text_only',
     externalPostId: String(data.data.id),
     accountName: creds.accountName || 'X Account',
     publishedAt: new Date().toISOString(),
@@ -631,8 +719,11 @@ export async function publishCarouselDirect(params: {
   postId: string;
   title: string;
   caption: string;
+  textPost?: string;
   slides: string[];
   platforms: PublishPlatform[];
+  platformFormats?: Partial<Record<PublishPlatform, 'carousel' | 'text_only' | 'both'>>;
+  slotIndex?: number;
 }): Promise<{
   publicSlideUrls: string[];
   results: PlatformPublishResult[];
@@ -640,37 +731,66 @@ export async function publishCarouselDirect(params: {
 }> {
   const business = await resolveBusinessRecord(params.businessId);
   const storedCreds = await getSocialCredsForBusiness(business.id);
-  const publicSlideUrls = await uploadSlidesToSupabaseStorage(
-    business.id,
-    params.postId,
-    params.slides
-  );
+  const publicSlideUrls =
+    params.slides.length > 0
+      ? await uploadSlidesToSupabaseStorage(business.id, params.postId, params.slides)
+      : [];
 
   const results: PlatformPublishResult[] = [];
   for (const platform of params.platforms) {
     const creds = storedCreds[platform] || {};
-    let res: PlatformPublishResult;
+    const configuredFormat = params.platformFormats?.[platform] || (platform === 'instagram' ? 'carousel' : 'carousel');
+    const resolvedMode: 'carousel' | 'text_only' =
+      platform === 'instagram'
+        ? 'carousel'
+        : configuredFormat === 'both'
+          ? (params.slotIndex || 0) % 2 === 0
+            ? 'carousel'
+            : 'text_only'
+          : configuredFormat;
 
-    switch (platform) {
-      case 'instagram':
-        res = await publishToInstagramApi(creds, publicSlideUrls, params.caption);
-        break;
-      case 'threads':
-        res = await publishToThreadsApi(creds, publicSlideUrls, params.caption);
-        break;
-      case 'facebook':
-        res = await publishToFacebookApi(creds, publicSlideUrls, params.caption);
-        break;
-      case 'linkedin':
-        res = await publishToLinkedInApi(creds, params.caption);
-        break;
-      case 'x':
-        res = await publishToXApi(creds, params.caption);
-        break;
-      default:
-        res = { platform, success: false, error: `Unsupported platform: ${platform}` };
-    }
+    const textForPlatform =
+      resolvedMode === 'text_only' && params.textPost ? params.textPost : params.caption;
+
+    const runSingle = async (mode: 'carousel' | 'text_only'): Promise<PlatformPublishResult> => {
+      const copy = mode === 'text_only' && params.textPost ? params.textPost : params.caption;
+      switch (platform) {
+        case 'instagram':
+          return publishToInstagramApi(creds, publicSlideUrls, params.caption);
+        case 'threads':
+          return publishToThreadsApi(creds, publicSlideUrls, copy, mode === 'text_only');
+        case 'facebook':
+          return publishToFacebookApi(
+            creds,
+            mode === 'text_only' ? [] : publicSlideUrls,
+            copy
+          );
+        case 'linkedin':
+          return publishToLinkedInApi(creds, copy);
+        case 'x':
+          return publishToXApi(creds, publicSlideUrls, copy, mode === 'text_only');
+        default:
+          return { platform, success: false, error: `Unsupported platform: ${platform}` };
+      }
+    };
+
+    const res = await runSingle(resolvedMode);
+    if (!res.formatUsed) res.formatUsed = resolvedMode;
     results.push(res);
+
+    // If Threads or X is explicitly configured to post BOTH carousel & text-only on the same run
+    if (
+      (platform === 'threads' || platform === 'x') &&
+      configuredFormat === 'both' &&
+      params.textPost &&
+      resolvedMode === 'carousel'
+    ) {
+      const textFollowUp = await runSingle('text_only');
+      if (!textFollowUp.formatUsed) textFollowUp.formatUsed = 'text_only';
+      results.push(textFollowUp);
+    }
+
+    void textForPlatform;
   }
 
   const anySuccess = results.some((r) => r.success);
