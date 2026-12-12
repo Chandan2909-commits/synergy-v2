@@ -382,138 +382,33 @@ function LoginContent() {
           </div>
         </div>
 
-        {/* Right Side: Artwork Card Matching the User's Sunset Landscape */}
+        {/* Right Side: Uploaded Auth Illustration Card */}
         <div className="w-full lg:w-1/2 p-4 lg:p-6 bg-slate-50 flex items-center justify-center">
-          <div className="w-full h-full min-h-[460px] rounded-[1.75rem] overflow-hidden relative shadow-lg flex flex-col justify-between p-8 text-white select-none">
-            {/* Background SVG Artwork replicating the sunset / mountain gradient & trees */}
-            <svg
-              className="absolute inset-0 w-full h-full object-cover"
-              viewBox="0 0 500 700"
-              preserveAspectRatio="xMidYMid slice"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <defs>
-                {/* Sky Gradient */}
-                <linearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#f7d4b2" />
-                  <stop offset="25%" stopColor="#f3b89f" />
-                  <stop offset="50%" stopColor="#df8e8e" />
-                  <stop offset="75%" stopColor="#9c6d86" />
-                  <stop offset="100%" stopColor="#675574" />
-                </linearGradient>
-
-                {/* Sun Glow */}
-                <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-                  <stop offset="30%" stopColor="#fff2dc" stopOpacity="0.8" />
-                  <stop offset="65%" stopColor="#fcd3a8" stopOpacity="0.4" />
-                  <stop offset="100%" stopColor="#fcd3a8" stopOpacity="0" />
-                </radialGradient>
-
-                {/* Soft Horizon Mist */}
-                <linearGradient id="mistGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#e3d6e5" stopOpacity="0.8" />
-                  <stop offset="100%" stopColor="#c5b7cb" stopOpacity="0.95" />
-                </linearGradient>
-
-                {/* Foreground Mountain / Valley */}
-                <linearGradient id="snowValley" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#e8dfec" />
-                  <stop offset="50%" stopColor="#d5c8dc" />
-                  <stop offset="100%" stopColor="#baa9c3" />
-                </linearGradient>
-              </defs>
-
-              {/* Sky Backdrop */}
-              <rect width="500" height="700" fill="url(#skyGrad)" />
-
-              {/* Radiant Sunset Orb */}
-              <circle cx="340" cy="240" r="100" fill="url(#sunGlow)" />
-              <circle cx="340" cy="240" r="42" fill="#fffcf7" />
-
-              {/* Distant Mountain Ridge */}
-              <path
-                d="M-20 400 Q 120 350 250 370 T 520 330 L 520 720 L -20 720 Z"
-                fill="#ba7c6f"
-                opacity="0.85"
-              />
-
-              {/* Midground Hill Slope */}
-              <path
-                d="M-20 440 Q 160 410 320 450 T 520 410 L 520 720 L -20 720 Z"
-                fill="#8f5b68"
-              />
-
-              {/* Foreground Snowy Plateau (Right Curve) */}
-              <path
-                d="M520 360 C 440 370 380 430 380 480 C 380 540 450 560 520 570 Z"
-                fill="url(#snowValley)"
-              />
-
-              {/* Main Foreground Soft Snow Valley */}
-              <path
-                d="M-20 480 Q 180 460 380 500 T 520 540 L 520 720 L -20 720 Z"
-                fill="url(#snowValley)"
-              />
-
-              {/* Stylized Modern Striped Shell / Flora Element */}
-              <g transform="translate(390, 270) scale(0.65)">
-                <ellipse cx="60" cy="50" rx="45" ry="35" fill="#2d2538" />
-                <path d="M 25 50 Q 60 20 95 50" stroke="#d5c8dc" strokeWidth="4" fill="none" />
-                <path d="M 32 50 Q 60 28 88 50" stroke="#d5c8dc" strokeWidth="4" fill="none" />
-                <path d="M 40 50 Q 60 36 80 50" stroke="#d5c8dc" strokeWidth="3" fill="none" />
-              </g>
-
-              {/* Silhouetted Bare Trees (Center Foreground) */}
-              <g stroke="#261b2e" strokeWidth="3" strokeLinecap="round" opacity="0.92">
-                {/* Main Tall Tree */}
-                <path d="M295 690 L295 520" strokeWidth="5" />
-                <path d="M295 610 Q 280 580 270 560" />
-                <path d="M295 590 Q 315 565 325 540" />
-                <path d="M295 550 Q 285 530 280 510" />
-                <path d="M295 540 Q 308 520 315 505" />
-                <path d="M270 560 Q 260 550 255 535" strokeWidth="2" />
-                <path d="M325 540 Q 335 530 340 515" strokeWidth="2" />
-                <path d="M295 520 L290 490" strokeWidth="3" />
-                <path d="M295 520 L300 488" strokeWidth="2.5" />
-
-                {/* Left Smaller Tree */}
-                <path d="M190 680 L190 560" strokeWidth="4" />
-                <path d="M190 630 Q 178 610 170 595" />
-                <path d="M190 615 Q 205 595 212 580" />
-                <path d="M190 580 Q 182 565 178 550" />
-                <path d="M190 560 L186 535" strokeWidth="2.5" />
-                <path d="M190 560 L195 538" strokeWidth="2" />
-
-                {/* Right Accent Tree */}
-                <path d="M410 690 L410 550" strokeWidth="4" />
-                <path d="M410 620 Q 395 600 388 580" />
-                <path d="M410 600 Q 425 580 435 560" />
-                <path d="M410 570 Q 402 550 398 535" />
-                <path d="M410 550 L406 525" strokeWidth="2.5" />
-                <path d="M410 550 L416 528" strokeWidth="2" />
-              </g>
-            </svg>
-
-            {/* Overlay Text Cards inside the Artwork */}
-            <div className="relative z-10 flex justify-between items-start">
-              <span className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-bold tracking-wide uppercase border border-white/30 text-white">
+          <div className="w-full h-full min-h-[460px] rounded-[1.75rem] bg-white border border-slate-100 shadow-lg flex flex-col justify-between p-6 select-none overflow-hidden">
+            <div className="flex justify-between items-center">
+              <span className="px-3 py-1 rounded-full bg-slate-900 text-[11px] font-bold tracking-wide uppercase text-white">
                 Synergy Platform
               </span>
-              <div className="w-8 h-8 rounded-full bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-white" />
+              <div className="w-8 h-8 rounded-full bg-purple-50 border border-purple-100 flex items-center justify-center">
+                <Sparkles className="w-4 h-4 text-purple-600" />
               </div>
             </div>
 
-            <div className="relative z-10 space-y-2">
-              <h2 className="font-heading font-extrabold text-2xl lg:text-3xl leading-tight drop-shadow-sm">
-                One workspace.
-                <br />
-                Entire AI marketing workforce.
+            <div className="flex-1 flex items-center justify-center py-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/auth-illustration.jpg"
+                alt="Synergy OS Authentication & Workspace Access"
+                className="w-full max-w-[360px] h-auto object-contain"
+              />
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <h2 className="font-heading font-extrabold text-xl lg:text-2xl leading-tight text-neutral-900">
+                One workspace. Entire AI marketing workforce.
               </h2>
-              <p className="text-xs text-white/90 max-w-sm drop-shadow-sm font-medium">
-                Strategists, copywriters, visual designers, and QA agents coordinating
-                autonomously for your brand.
+              <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                Strategists, copywriters, visual designers, and QA agents isolated cleanly per workspace.
               </p>
             </div>
           </div>
