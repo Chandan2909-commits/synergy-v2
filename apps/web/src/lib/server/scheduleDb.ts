@@ -4,6 +4,7 @@ import {
   resolveBusinessRecord,
   safeJsonParse,
 } from './workspaceDb';
+import { parsePublishRecords } from './socialPublisher';
 
 export interface ScheduledPostRecordInput {
   id: string;
@@ -145,7 +146,7 @@ export async function getScheduledPostsFromSupabase(businessId?: string | null) 
       carouselSlides: { orderBy: { slideNumber: 'asc' } },
       scheduledPosts: {
         include: {
-          publishingLogs: { orderBy: { executedAt: 'desc' }, take: 1 },
+          publishingLogs: { orderBy: { executedAt: 'asc' } },
         },
         take: 1,
       },
@@ -156,8 +157,10 @@ export async function getScheduledPostsFromSupabase(businessId?: string | null) 
   return contents.map((c) => {
     const slides = c.carouselSlides.map((s) => s.imageUrl).filter(Boolean) as string[];
     const sp = c.scheduledPosts[0];
-    const lastLog = sp?.publishingLogs?.[0];
+    const allLogs = sp?.publishingLogs || [];
+    const lastLog = allLogs[allLogs.length - 1];
     const platforms = safeJsonParse<string[]>(c.targetPlatformsJson, ['instagram']);
+    const publishRecords = parsePublishRecords(allLogs);
 
     return {
       id: c.id,
@@ -171,9 +174,10 @@ export async function getScheduledPostsFromSupabase(businessId?: string | null) 
       platform: platforms[0] || 'instagram',
       scheduledFor: (sp?.scheduledTime || c.scheduledFor || c.createdAt).toISOString(),
       status: sp?.status || c.status,
-      runner: c.createdByRole || 'extension',
+      runner: c.createdByRole || 'official_api',
       publishedAt: c.publishedAt ? c.publishedAt.toISOString() : undefined,
       error: lastLog?.errorMessage || undefined,
+      publishRecords,
       createdAt: c.createdAt.toISOString(),
     };
   });

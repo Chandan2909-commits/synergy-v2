@@ -29,13 +29,18 @@ import {
   Send,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
-import { ExtensionDownloadModal } from '@/components/instagram/ExtensionDownloadModal';
-import {
-  checkExtensionHealth,
-  ExtensionHealthResult,
-} from '@/lib/extensionBridge';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { POST_STATUS_CONFIG } from '@synergy/shared';
+
+interface PublishRecordItem {
+  platform: string;
+  success: boolean;
+  externalPostId?: string;
+  permalink?: string;
+  error?: string;
+  accountName?: string;
+  publishedAt?: string;
+}
 
 interface ScheduledPostItem {
   id: string;
@@ -52,6 +57,7 @@ interface ScheduledPostItem {
   createdAt?: string;
   publishedAt?: string;
   error?: string;
+  publishRecords?: PublishRecordItem[];
 }
 
 export default function CalendarPage() {
@@ -60,7 +66,7 @@ export default function CalendarPage() {
 
   // Navigation State
   const [viewDate, setViewDate] = useState<Date>(new Date());
-  const [currentView, setCurrentView] = useState<'month' | 'week'>('month');
+  const [currentView, setCurrentView] = useState<'month' | 'week' | 'history'>('month');
 
   // Posts & Queue State
   const [scheduledPosts, setScheduledPosts] = useState<ScheduledPostItem[]>([]);
@@ -72,10 +78,6 @@ export default function CalendarPage() {
   const [copiedCaption, setCopiedCaption] = useState<boolean>(false);
   const isDispatchingRef = useRef<boolean>(false);
   const dispatchedPostIdsRef = useRef<Set<string>>(new Set());
-  const dispatchAckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [extensionDownloadOpen, setExtensionDownloadOpen] = useState(false);
-  const [extensionHealth, setExtensionHealth] = useState<ExtensionHealthResult | null>(null);
-  const [pendingRetryPost, setPendingRetryPost] = useState<ScheduledPostItem | null>(null);
 
   // Sync scheduled posts from API, Bridge, and LocalStorage
   const syncScheduledPosts = useCallback(async (isManualRefresh = false) => {
@@ -123,27 +125,6 @@ export default function CalendarPage() {
       // Offline or network error
     }
 
-    // 3. Try to fetch from Local Companion Bridge directly (127.0.0.1:4545/schedule)
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
-      const bridgeRes = await fetch('http://127.0.0.1:4545/schedule', { signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (bridgeRes.ok) {
-        const bridgeData = await bridgeRes.json();
-        if (bridgeData.success && Array.isArray(bridgeData.posts)) {
-          bridgeData.posts.forEach((item: ScheduledPostItem) => {
-            if (item.id) {
-              const existing = itemsMap.get(item.id);
-              itemsMap.set(item.id, { ...existing, ...item });
-            }
-          });
-        }
-      }
-    } catch {
-      // Bridge may not be running, that's fine
-    }
-
     const merged = Array.from(itemsMap.values()).sort(
       (a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime()
     );
@@ -162,126 +143,10 @@ export default function CalendarPage() {
     return () => clearInterval(interval);
   }, [syncScheduledPosts]);
 
-  // Listen for Extension Communication
-  useEffect(() => {
-    const handleExtensionMessage = (event: MessageEvent) => {
-      if (!event.data || event.data.source !== 'SYNERGY_EXTENSION') return;
-
-      const { type, message, success, error, postId } = event.data;
-
-      if (type === 'DISPATCH_ACK') {
-        if (dispatchAckTimerRef.current) {
-          clearTimeout(dispatchAckTimerRef.current);
-          dispatchAckTimerRef.current = null;
-        }
-        setDispatchStatus('🔌 Extension accepted job. Launching Instagram popup...');
-      }
-
-      if (type === 'PROGRESS_UPDATE' && message) {
-        if (dispatchAckTimerRef.current) {
-          clearTimeout(dispatchAckTimerRef.current);
-          dispatchAckTimerRef.current = null;
-        }
-        setDispatchStatus(message);
-      }
-
-      if (type === 'POST_RESULT') {
-        if (dispatchAckTimerRef.current) {
-          clearTimeout(dispatchAckTimerRef.current);
-          dispatchAckTimerRef.current = null;
-        }
-        setIsDispatchingNow(false);
-        isDispatchingRef.current = false;
-        const targetPostId = postId || selectedPost?.id;
-
-        if (success) {
-          setDispatchStatus('🎉 Successfully published to Instagram via Extension!');
-
-          // 1. Update persistent localStorage status immediately
-          const businessId = business?.id || 'biz-crosstech';
-          const storageKey = `synergy_scheduled_posts_${businessId}`;
-          if (typeof window !== 'undefined') {
-            try {
-              const localSaved = localStorage.getItem(storageKey);
-              if (localSaved) {
-                const list = JSON.parse(localSaved);
-                if (Array.isArray(list)) {
-                  const updated = list.map((p: any) =>
-                    (!targetPostId || p.id === targetPostId || p.status === 'publishing')
-                      ? { ...p, status: 'published', publishedAt: new Date().toISOString() }
-                      : p
-                  );
-                  localStorage.setItem(storageKey, JSON.stringify(updated));
-                }
-              }
-            } catch (err) {
-              console.error('Error saving published status to localStorage:', err);
-            }
-          }
-
-          // 2. Call backend PATCH to update server-side storage
-          if (targetPostId) {
-            dispatchedPostIdsRef.current.add(targetPostId);
-            fetch('/api/instagram/schedule', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id: targetPostId, status: 'published' }),
-            }).catch(() => {});
-          }
-
-          // 3. Immediately update in-memory React state
-          setScheduledPosts((prev) =>
-            prev.map((p) =>
-              (!targetPostId || p.id === targetPostId || p.status === 'publishing')
-                ? { ...p, status: 'published' as const, publishedAt: new Date().toISOString() }
-                : p
-            )
-          );
-
-          if (selectedPost && (!targetPostId || selectedPost.id === targetPostId)) {
-            setSelectedPost((prev) =>
-              prev
-                ? { ...prev, status: 'published', publishedAt: new Date().toISOString() }
-                : null
-            );
-          }
-
-          setTimeout(() => {
-            syncScheduledPosts();
-            setDispatchStatus(null);
-          }, 3500);
-        } else {
-          // If the message is just that another job is running or busy, handle gracefully
-          if (
-            error &&
-            (error.includes('Another post') ||
-              error.includes('already in progress') ||
-              error.includes('BUSY'))
-          ) {
-            setDispatchStatus('⚡ Instagram post automation is actively in progress in popup window...');
-            setTimeout(() => setDispatchStatus(null), 3000);
-          } else {
-            setDispatchStatus(`❌ Extension: ${error || 'Failed to complete Instagram post'}`);
-            setTimeout(() => setDispatchStatus(null), 6000);
-          }
-        }
-      }
-    };
-
-    window.addEventListener('message', handleExtensionMessage);
-    return () => window.removeEventListener('message', handleExtensionMessage);
-  }, [syncScheduledPosts, business?.id, selectedPost]);
-
-  // AUTOMATED DUE-POST QUEUE WATCHER (Triggers posts automatically at their exact scheduled time)
+  // AUTOMATED DUE-POST QUEUE WATCHER (Triggers scheduled posts automatically via official Social APIs)
   useEffect(() => {
     const queueInterval = setInterval(() => {
-      if (isDispatchingRef.current) return; // Strict one-by-one execution
-
-      // If Chrome Extension is active, let the extension background worker drive the queue exclusively!
-      const hasExtension =
-        typeof document !== 'undefined' &&
-        Boolean(document.documentElement.getAttribute('data-synergy-extension'));
-      if (hasExtension) return; // Prevents race condition and double-posting
+      if (isDispatchingRef.current) return;
 
       const now = Date.now();
       const duePost = scheduledPosts.find(
@@ -290,16 +155,12 @@ export default function CalendarPage() {
 
       if (duePost && !dispatchedPostIdsRef.current.has(duePost.id)) {
         dispatchedPostIdsRef.current.add(duePost.id);
-        console.log(`[Content Calendar] ⏰ Exact scheduled time arrived for "${duePost.title}". Auto-triggering via fallback...`);
-
-        // Immediately mark publishing in local state so find() won't pick it again
         setScheduledPosts((prev) =>
           prev.map((p) => (p.id === duePost.id ? { ...p, status: 'publishing' as const } : p))
         );
-
         handleDispatchNow(duePost);
       }
-    }, 4000);
+    }, 5000);
 
     return () => clearInterval(queueInterval);
   }, [scheduledPosts]);
@@ -368,64 +229,34 @@ export default function CalendarPage() {
     }).sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime());
   };
 
-  // Immediate Force Dispatch from Calendar
+  // Immediate Force Dispatch from Calendar via Official Social APIs
   const handleDispatchNow = async (post: ScheduledPostItem) => {
     if (post.status === 'published') {
-      setDispatchStatus('✅ This post has already been published to Instagram.');
+      setDispatchStatus('✅ This post has already been published.');
       setTimeout(() => setDispatchStatus(null), 3000);
       return;
     }
 
     if (dispatchedPostIdsRef.current.has(post.id) && isDispatchingRef.current) {
-      console.log(`[Content Calendar] Post ${post.id} is already in dispatch progress.`);
       return;
     }
 
     setIsDispatchingNow(true);
     isDispatchingRef.current = true;
     dispatchedPostIdsRef.current.add(post.id);
-    setDispatchStatus('Initializing immediate dispatch...');
+    setDispatchStatus('Uploading media & publishing via official Social APIs...');
 
     try {
-      // 1. Mark status as publishing in local state and storage
-      const updatedList = scheduledPosts.map((p) =>
-        p.id === post.id ? { ...p, status: 'publishing' as const } : p
-      );
-      setScheduledPosts(updatedList);
-      if (selectedPost && selectedPost.id === post.id) {
-        setSelectedPost({ ...selectedPost, status: 'publishing' });
-      }
-
       const businessId = business?.id || 'biz-crosstech';
       const storageKey = `synergy_scheduled_posts_${businessId}`;
-      if (typeof window !== 'undefined') {
-        try {
-          const raw = localStorage.getItem(storageKey);
-          if (raw) {
-            const list = JSON.parse(raw);
-            if (Array.isArray(list)) {
-              const updated = list.map((p: any) =>
-                p.id === post.id ? { ...p, status: 'publishing' } : p
-              );
-              localStorage.setItem(storageKey, JSON.stringify(updated));
-            }
-          }
-        } catch {}
-      }
 
-      // 2. Live extension handshake check (requires v1.1.6+ & awake service worker)
-      const extHealth = await checkExtensionHealth(1400);
-      setExtensionHealth(extHealth);
-      const hasReadyExtension = extHealth.installed && extHealth.upToDate;
-
-      if (!hasReadyExtension) {
-        // Revert optimistic 'publishing' status back to original status before showing install modal
+      const updateLocal = (nextStatus: ScheduledPostItem['status'], extra: Partial<ScheduledPostItem> = {}) => {
         setScheduledPosts((prev) =>
-          prev.map((p) => (p.id === post.id ? { ...p, status: post.status || 'scheduled' } : p))
+          prev.map((p) => (p.id === post.id ? { ...p, status: nextStatus, ...extra } : p))
         );
-        if (selectedPost && selectedPost.id === post.id) {
-          setSelectedPost((prev) => (prev ? { ...prev, status: post.status || 'scheduled' } : null));
-        }
+        setSelectedPost((prev) =>
+          prev && prev.id === post.id ? { ...prev, status: nextStatus, ...extra } : prev
+        );
         if (typeof window !== 'undefined') {
           try {
             const raw = localStorage.getItem(storageKey);
@@ -436,7 +267,7 @@ export default function CalendarPage() {
                   storageKey,
                   JSON.stringify(
                     list.map((p: any) =>
-                      p.id === post.id ? { ...p, status: post.status || 'scheduled' } : p
+                      p.id === post.id ? { ...p, status: nextStatus, ...extra } : p
                     )
                   )
                 );
@@ -444,58 +275,63 @@ export default function CalendarPage() {
             }
           } catch {}
         }
+      };
 
-        setIsDispatchingNow(false);
-        isDispatchingRef.current = false;
-        dispatchedPostIdsRef.current.delete(post.id);
-        setDispatchStatus('⚠️ Synergy Chrome Extension install or update required.');
-        setPendingRetryPost(post);
-        setExtensionDownloadOpen(true);
+      updateLocal('publishing');
+
+      const res = await fetch('/api/social/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: post.id,
+          businessId,
+          title: post.title,
+          slides: post.slides || [],
+          caption: post.caption,
+          platforms: post.platforms && post.platforms.length > 0 ? post.platforms : ['instagram'],
+          scheduledFor: post.scheduledFor,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data?.success) {
+        updateLocal('failed', {
+          error: data?.error || 'Direct API publish failed.',
+          publishRecords: data?.results || [],
+        });
+        setDispatchStatus(`❌ ${data?.error || 'Publish failed'}`);
         return;
       }
 
-      setDispatchStatus(
-        `🚀 Triggering Synergy Extension v${extHealth.version} automated posting in popup window...`
-      );
-      if (dispatchAckTimerRef.current) clearTimeout(dispatchAckTimerRef.current);
-      dispatchAckTimerRef.current = setTimeout(() => {
-        setIsDispatchingNow(false);
-        isDispatchingRef.current = false;
-        dispatchedPostIdsRef.current.delete(post.id);
-        setDispatchStatus(
-          '⚠️ Extension did not acknowledge within 4.5s. Reload extension & refresh page.'
-        );
-        setPendingRetryPost(post);
-        setExtensionDownloadOpen(true);
-      }, 4500);
+      const publishedAt = new Date().toISOString();
+      updateLocal('published', {
+        publishedAt,
+        error: undefined,
+        publishRecords: data.results || [],
+        slides: data.publicSlideUrls || post.slides,
+      });
 
-      window.postMessage(
-        {
-          source: 'SYNERGY_WEB_STUDIO',
-          type: 'PUBLISH_INSTAGRAM',
-          payload: {
-            id: post.id,
-            title: post.title,
-            slides: post.slides || [],
-            caption: post.caption,
-            stealthMode: true,
-          },
-        },
-        '*'
-      );
+      setDispatchStatus('🎉 Published directly and saved to Post History & Supabase!');
+      setTimeout(() => {
+        syncScheduledPosts();
+        setDispatchStatus(null);
+      }, 3000);
     } catch (err: any) {
+      setDispatchStatus(`❌ Dispatch failed: ${err?.message || 'Unexpected error'}`);
+    } finally {
       setIsDispatchingNow(false);
       isDispatchingRef.current = false;
       dispatchedPostIdsRef.current.delete(post.id);
-      setDispatchStatus(`❌ Dispatch failed: ${err?.message || 'Unexpected error'}`);
     }
   };
 
-  // Delete / Cancel Scheduled Post
-  const handleCancelPost = async (postId: string) => {
-    if (!confirm('Are you sure you want to cancel this scheduled post?')) return;
+  // Delete Post Record (optionally also deletes live post from connected platforms via API)
+  const handleCancelPost = async (postId: string, deleteFromPlatforms = false) => {
+    const promptMsg = deleteFromPlatforms
+      ? 'Delete this post LIVE from the connected social platform(s) AND remove its record?'
+      : 'Remove this post record from your calendar & history?';
+    if (!confirm(promptMsg)) return;
 
-    // 1. Remove from local storage
     const businessId = business?.id || 'biz-crosstech';
     const storageKey = `synergy_scheduled_posts_${businessId}`;
     if (typeof window !== 'undefined') {
@@ -504,25 +340,31 @@ export default function CalendarPage() {
         if (localSaved) {
           const parsed = JSON.parse(localSaved);
           if (Array.isArray(parsed)) {
-            const updated = parsed.filter((p: any) => p.id !== postId);
-            localStorage.setItem(storageKey, JSON.stringify(updated));
+            localStorage.setItem(
+              storageKey,
+              JSON.stringify(parsed.filter((p: any) => p.id !== postId))
+            );
           }
         }
       } catch {}
     }
 
-    // 2. Call API DELETE
     try {
-      await fetch(`/api/instagram/schedule?id=${encodeURIComponent(postId)}`, {
-        method: 'DELETE',
-      });
-    } catch {}
-
-    // 3. Call Bridge DELETE
-    try {
-      await fetch(`http://127.0.0.1:4545/schedule?id=${encodeURIComponent(postId)}`, {
-        method: 'DELETE',
-      });
+      const res = await fetch(
+        `/api/social/publish?id=${encodeURIComponent(postId)}&businessId=${encodeURIComponent(businessId)}&deleteFromPlatforms=${deleteFromPlatforms ? 'true' : 'false'}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json();
+      if (deleteFromPlatforms && Array.isArray(data?.remoteResults)) {
+        const failedRemote = data.remoteResults.filter((r: any) => !r.success);
+        if (failedRemote.length > 0) {
+          alert(
+            `Removed from Synergy history, but remote platform deletion reported:\n${failedRemote
+              .map((r: any) => `${r.platform}: ${r.error}`)
+              .join('\n')}`
+          );
+        }
+      }
     } catch {}
 
     setScheduledPosts((prev) => prev.filter((p) => p.id !== postId));
@@ -702,6 +544,17 @@ export default function CalendarPage() {
               }`}
             >
               Week View
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentView('history')}
+              className={`px-3 py-1 rounded-pill text-xs font-bold transition-colors ${
+                currentView === 'history'
+                  ? 'bg-neutral-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-neutral-900'
+              }`}
+            >
+              Post History ({scheduledPosts.length})
             </button>
           </div>
 
@@ -922,6 +775,145 @@ export default function CalendarPage() {
       )}
 
       {/* ======================================================================
+          VIEW C: PUBLISHED & SCHEDULED POST HISTORY RECORDS (FOR AUDIT & DELETE)
+          ====================================================================== */}
+      {currentView === 'history' && (
+        <div className="card p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <div>
+              <h3 className="font-heading font-bold text-base text-neutral-900">
+                Social Post Records &amp; Audit History
+              </h3>
+              <p className="text-xs text-muted">
+                Every scheduled or published carousel with saved platform Post IDs and one-click live deletion.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-slate-500">
+              {scheduledPosts.length} records in Supabase
+            </span>
+          </div>
+
+          {scheduledPosts.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-500">
+              No scheduled or published carousels recorded yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {scheduledPosts
+                .slice()
+                .sort(
+                  (a, b) =>
+                    new Date(b.publishedAt || b.scheduledFor).getTime() -
+                    new Date(a.publishedAt || a.scheduledFor).getTime()
+                )
+                .map((post) => (
+                  <div
+                    key={post.id}
+                    className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-slate-300 transition-colors"
+                  >
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      {post.previewUrl || post.slides?.[0] ? (
+                        <img
+                          src={post.previewUrl || post.slides?.[0] || ''}
+                          alt={post.title}
+                          className="w-14 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-16 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                          <Layers className="w-5 h-5" />
+                        </div>
+                      )}
+
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-neutral-900 truncate">
+                            {post.title}
+                          </span>
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase"
+                            style={{
+                              backgroundColor:
+                                (POST_STATUS_CONFIG[post.status as keyof typeof POST_STATUS_CONFIG] ||
+                                  POST_STATUS_CONFIG.scheduled).bg,
+                              color:
+                                (POST_STATUS_CONFIG[post.status as keyof typeof POST_STATUS_CONFIG] ||
+                                  POST_STATUS_CONFIG.scheduled).color,
+                            }}
+                          >
+                            {post.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 line-clamp-1">
+                          {post.caption || 'No caption'}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-mono">
+                          <span>
+                            {post.publishedAt
+                              ? `Published: ${new Date(post.publishedAt).toLocaleString()}`
+                              : `Scheduled: ${new Date(post.scheduledFor).toLocaleString()}`}
+                          </span>
+                          {(post.platforms || ['instagram']).map((plat) => (
+                            <span
+                              key={plat}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 uppercase text-[10px]"
+                            >
+                              {plat}
+                            </span>
+                          ))}
+                        </div>
+                        {post.publishRecords && post.publishRecords.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {post.publishRecords.map((rec, rIdx) => (
+                              <span
+                                key={rIdx}
+                                className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                                  rec.success
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                                }`}
+                              >
+                                {rec.platform.toUpperCase()}:{' '}
+                                {rec.externalPostId || rec.error || 'logged'}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPost(post)}
+                        className="btn btn-secondary text-xs"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Inspect</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCancelPost(post.id, post.status === 'published')
+                        }
+                        className="btn btn-secondary text-xs text-rose-700 hover:bg-rose-50 hover:border-rose-200"
+                        title={
+                          post.status === 'published'
+                            ? 'Delete live post from social platforms & remove record'
+                            : 'Cancel scheduled post'
+                        }
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{post.status === 'published' ? 'Delete Live' : 'Delete'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================================================================
           INTERACTIVE POST INSPECTION & DISPATCH MODAL
           ====================================================================== */}
       {selectedPost && (
@@ -1055,35 +1047,62 @@ export default function CalendarPage() {
               </div>
             </div>
 
-            {/* Status Context Banner */}
+            {/* Status Context Banner & External Platform Records */}
             {selectedPost.status === 'published' ? (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
                 <div className="font-bold flex items-center gap-1.5 text-emerald-800">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Published to Instagram</span>
+                  <span>Published via Official Social API</span>
                 </div>
                 <p className="leading-relaxed text-emerald-800/90 text-[11.5px]">
-                  This carousel was successfully posted to your Instagram profile {selectedPost.publishedAt ? `at ${new Date(selectedPost.publishedAt).toLocaleTimeString()}` : ''} via your residential extension runner with uncropped native resolution.
+                  This carousel was published directly via official platform APIs {selectedPost.publishedAt ? `at ${new Date(selectedPost.publishedAt).toLocaleTimeString()}` : ''} and archived in Supabase.
                 </p>
+                {selectedPost.publishRecords && selectedPost.publishRecords.length > 0 && (
+                  <div className="space-y-1 pt-1">
+                    {selectedPost.publishRecords.map((rec, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/80 border border-emerald-200 font-mono text-[11px]"
+                      >
+                        <span>
+                          <strong>{rec.platform.toUpperCase()}</strong>:{' '}
+                          {rec.success ? `ID ${rec.externalPostId}` : rec.error}
+                        </span>
+                        {rec.permalink && (
+                          <a
+                            href={rec.permalink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-emerald-700 font-semibold underline"
+                          >
+                            <span>View</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : selectedPost.status === 'publishing' ? (
               <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200 text-xs text-purple-900 space-y-1.5">
                 <div className="font-bold flex items-center gap-1.5 text-purple-800">
                   <RefreshCw className="w-4 h-4 text-purple-600 animate-spin" />
-                  <span>Publishing in Progress</span>
+                  <span>Publishing via Official API</span>
                 </div>
                 <p className="leading-relaxed text-purple-800/90 text-[11.5px]">
-                  The Synergy Social Assistant popup window is actively uploading slides, selecting original aspect ratio, and finalizing publication.
+                  Uploading carousel slides to Supabase Storage and publishing to your selected profiles...
                 </p>
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-purple-50/80 border border-purple-200 text-[11px] text-purple-900 space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-purple-600" />
-                  <span>Synergy Autonomous Residential Worker</span>
+                  <span>Direct Official API Scheduler</span>
                 </div>
                 <p className="leading-relaxed">
-                  At the exact moment of <strong>{new Date(selectedPost.scheduledFor).toLocaleTimeString()}</strong>, the companion runner will launch the desktop browser and execute the post one-by-one.
+                  Scheduled for <strong>{new Date(selectedPost.scheduledFor).toLocaleTimeString()}</strong> across{' '}
+                  <strong>{(selectedPost.platforms || ['instagram']).join(', ').toUpperCase()}</strong>.
                 </p>
               </div>
             )}
@@ -1097,16 +1116,30 @@ export default function CalendarPage() {
             )}
 
             {/* Modal Actions */}
-            <div className="flex items-center justify-between border-t border-slate-200 pt-3">
-              <button
-                type="button"
-                onClick={() => handleCancelPost(selectedPost.id)}
-                disabled={isDispatchingNow}
-                className="btn btn-secondary text-xs text-rose-700 hover:bg-rose-50 hover:border-rose-200 flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{selectedPost.status === 'published' ? 'Delete from History' : 'Cancel Post'}</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCancelPost(selectedPost.id, false)}
+                  disabled={isDispatchingNow}
+                  className="btn btn-secondary text-xs text-rose-700 hover:bg-rose-50 hover:border-rose-200 flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{selectedPost.status === 'published' ? 'Remove Record' : 'Cancel Post'}</span>
+                </button>
+
+                {selectedPost.status === 'published' && (
+                  <button
+                    type="button"
+                    onClick={() => handleCancelPost(selectedPost.id, true)}
+                    disabled={isDispatchingNow}
+                    className="btn btn-secondary text-xs bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100 flex items-center gap-1.5 font-bold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Live Post &amp; Record</span>
+                  </button>
+                )}
+              </div>
 
               <div className="flex items-center gap-2">
                 <button
@@ -1125,19 +1158,22 @@ export default function CalendarPage() {
                     className="btn btn-primary text-xs flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-purple-600 to-rose-600 hover:from-purple-500 hover:to-rose-500 text-white font-bold shadow-md disabled:opacity-50"
                   >
                     <Play className={`w-3.5 h-3.5 fill-current ${isDispatchingNow ? 'animate-spin' : ''}`} />
-                    <span>{isDispatchingNow ? 'Dispatching...' : '⚡ Dispatch Now'}</span>
+                    <span>{isDispatchingNow ? 'Publishing...' : '⚡ Post Now via API'}</span>
                   </button>
                 )}
 
                 {selectedPost.status === 'published' && (
                   <a
-                    href="https://www.instagram.com/"
+                    href={
+                      selectedPost.publishRecords?.find((r) => r.permalink)?.permalink ||
+                      'https://www.instagram.com/'
+                    }
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-primary text-xs flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white font-bold shadow-sm"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>View on Instagram</span>
+                    <span>View Live Post</span>
                   </a>
                 )}
               </div>
@@ -1145,20 +1181,6 @@ export default function CalendarPage() {
           </div>
         </div>
       )}
-      <ExtensionDownloadModal
-        isOpen={extensionDownloadOpen}
-        onClose={() => setExtensionDownloadOpen(false)}
-        health={extensionHealth}
-        onVerifiedReady={(res) => {
-          setExtensionHealth(res);
-          setExtensionDownloadOpen(false);
-          if (pendingRetryPost) {
-            const p = pendingRetryPost;
-            setPendingRetryPost(null);
-            handleDispatchNow(p);
-          }
-        }}
-      />
     </div>
   );
 }
