@@ -748,6 +748,22 @@ Generate 3 distinct, high-contrast CSS variations.`;
     if (mode === 'generate_text_post') {
       const targetChannel = String(payload.platformTarget || 'both').toLowerCase();
       const maxChars = targetChannel === 'threads' ? 480 : 275;
+      const wordRangeMap: Record<'threads' | 'x_compatible', Record<LengthPreset, string>> = {
+        threads: {
+          shorter: '20-30',
+          standard: '40-55',
+          longer: '60-75',
+        },
+        x_compatible: {
+          shorter: '15-22',
+          standard: '26-36',
+          longer: '38-45',
+        },
+      };
+      const wordRange =
+        wordRangeMap[targetChannel === 'threads' ? 'threads' : 'x_compatible'][
+          (length as LengthPreset) || 'standard'
+        ] || '26-36';
       const channelLabel =
         targetChannel === 'x'
           ? 'X (Twitter) single post strictly <= 275 characters'
@@ -763,11 +779,11 @@ CRITICAL RULES:
 1. Refer directly to the Brand Identity, What We Do, Offerings, and Audience above — use specific product/brand details (e.g. only mention specific products requested in the prompt if the user scopes to them).
 2. Fulfill the user's prompt completely — never echo or summarize the user's instructions back as a generic headline.
 3. Tone="${tone}" (business = executive & authentic; harsh_truth = blunt contrarian; motivational = high conviction; analytical = crisp logic/numbers).
-4. Length="${length}" while staying strictly within ${maxChars} characters total!
+4. WORD COUNT TARGET: Write strictly ${wordRange} words (${length} length) so the entire post finishes cleanly with a complete thought and naturally stays under ${maxChars} characters without ever cutting off mid-sentence.
 5. Never wrap the text in surrounding quotes or meta commentary.${personaNote}
 6. Return ONLY valid JSON: { "text": "Your final post copy" }`;
 
-      const usrPrompt = `User Prompt:\n"""\n${prompt || instruction}\n"""\n\n${payload.currentText ? `Current Draft:\n"""\n${String(payload.currentText).slice(0, 500)}\n"""\n\n` : ''}Write the final post using our Brand Identity and fulfilling the User Prompt above.`;
+      const usrPrompt = `User Prompt:\n"""\n${prompt || instruction}\n"""\n\n${payload.currentText ? `Current Draft:\n"""\n${String(payload.currentText).slice(0, 500)}\n"""\n\n` : ''}Write the final post in ${wordRange} words using our Brand Identity and fulfilling the User Prompt above.`;
 
       const llmTextRes = await callConfiguredLLM(sysPrompt, usrPrompt, mergedAiConfig, {
         jsonMode: true,
@@ -797,7 +813,18 @@ CRITICAL RULES:
       }
 
       if (targetChannel !== 'threads' && finalText.length > 280) {
-        finalText = `${finalText.slice(0, 277).trimEnd()}...`;
+        const sliced = finalText.slice(0, 280);
+        const lastSentenceEnd = Math.max(
+          sliced.lastIndexOf('.'),
+          sliced.lastIndexOf('!'),
+          sliced.lastIndexOf('?')
+        );
+        if (lastSentenceEnd >= 120) {
+          finalText = sliced.slice(0, lastSentenceEnd + 1).trim();
+        } else {
+          const lastSpace = sliced.lastIndexOf(' ');
+          finalText = (lastSpace > 0 ? sliced.slice(0, lastSpace) : sliced).trim();
+        }
       }
 
       return NextResponse.json({
