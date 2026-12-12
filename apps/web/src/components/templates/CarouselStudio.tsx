@@ -742,22 +742,16 @@ export function CarouselStudio({
           setCompiledImages([]);
         }
 
-        const savedTok = data.brandSummaryStats?.estimatedTokensSaved;
-        const tokenNote =
-          typeof savedTok === 'number' && savedTok > 0
-            ? ` (Saved ~${savedTok} tokens via Brand Brief)`
-            : '';
-
         setIsRewriteModalOpen(false);
         if (Array.isArray(data.variations) && data.variations.length > 0) {
           setStyleVariations(data.variations);
           showToast(
-            `✨ Generated ${data.variations.length} CSS style variations via ${data.provider || params.model}!${tokenNote}`,
+            `✨ Generated ${data.variations.length} CSS style variations via ${data.provider || params.model}!`,
             4500
           );
         } else {
           showToast(
-            `✨ Slide ${activeSlideIdx + 1} rewritten via ${data.provider || params.model}!${tokenNote}`,
+            `✨ Slide ${activeSlideIdx + 1} rewritten via ${data.provider || params.model}!`,
             4500
           );
         }

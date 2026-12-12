@@ -249,7 +249,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                 {modalTitle || `Rewrite Slide ${slideNumber} with AI`}
               </h2>
               <p className="text-[11px] text-slate-500">
-                Pick a configured AI model, write your prompt — Brand Settings are condensed automatically to save tokens.
+                Select a configured AI model and enter your prompt — your Brand Identity is automatically referenced.
               </p>
             </div>
           </div>
@@ -361,7 +361,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
 
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                   <Zap className="w-3 h-3" />
-                  <span>Auto Brand-Summary Token Saver ON</span>
+                  <span>Brand Identity Active</span>
                 </span>
               </div>
 

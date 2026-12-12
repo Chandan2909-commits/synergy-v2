@@ -221,12 +221,7 @@ export default function ThreadsXPage() {
       if (postText.trim()) setPreviousText(postText);
       setPostText(data.text || '');
       setIsAiModalOpen(false);
-      const savedTok = data.brandSummaryStats?.estimatedTokensSaved;
-      const tokMsg =
-        typeof savedTok === 'number' && savedTok > 0
-          ? ` (Saved ~${savedTok} tokens via Brand Brief)`
-          : '';
-      showToast(`✨ Generated post via ${data.provider || params.model}!${tokMsg}`, 4500);
+      showToast(`✨ Generated post via ${data.provider || params.model}!`, 4000);
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to generate text with AI.');
     } finally {
@@ -277,12 +272,7 @@ export default function ThreadsXPage() {
       setMediaWasDropped(Boolean(data.mediaDroppedFromSupabase));
 
       if (res.ok && data.success) {
-        showToast(
-          data.mediaDroppedFromSupabase
-            ? '🚀 Published! Temporary image was dropped from Supabase.'
-            : '🚀 Published successfully to selected channels!',
-          5000
-        );
+        showToast('🚀 Published successfully to selected channels!', 4500);
       } else {
         setErrorMessage(data.error || 'Publishing failed. Check Integrations credentials.');
       }
@@ -349,8 +339,8 @@ export default function ThreadsXPage() {
               )}
             </div>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-              Generate crisp Threads &amp; X copy using your Brand Brief, attach an optional image
-              (auto-dropped from Supabase after posting), and publish directly.
+              Generate crisp Threads &amp; X copy using your Brand Identity, attach an optional image,
+              and publish directly.
             </p>
           </div>
         </button>
@@ -490,9 +480,6 @@ export default function ThreadsXPage() {
                     <span className="text-xs font-bold text-neutral-900">
                       Attach Image (Optional)
                     </span>
-                    <p className="text-[11px] text-slate-500">
-                      Used only for publishing to Threads / X, then dropped immediately from Supabase Storage.
-                    </p>
                   </div>
 
                   <label className="btn btn-secondary text-xs cursor-pointer flex items-center gap-1.5">
@@ -519,9 +506,6 @@ export default function ThreadsXPage() {
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-neutral-900 truncate">
                           {attachedFileName || 'Attached Image'}
-                        </div>
-                        <div className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5 inline-block mt-1">
-                          Will auto-drop from Supabase after posting
                         </div>
                       </div>
                     </div>
@@ -692,11 +676,6 @@ export default function ThreadsXPage() {
                         )}
                       </div>
                     ))}
-                    {mediaWasDropped && (
-                      <div className="text-[11px] font-semibold text-emerald-700 pt-1 border-t border-slate-200">
-                        ✓ Temporary uploaded image dropped cleanly from Supabase Storage.
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -709,7 +688,7 @@ export default function ThreadsXPage() {
                   {isPublishing ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Publishing &amp; Cleaning Temporary Media...</span>
+                      <span>Publishing...</span>
                     </>
                   ) : (
                     <>
