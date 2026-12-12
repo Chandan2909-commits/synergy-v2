@@ -19,6 +19,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { PublishPlatform } from '@/lib/server/socialPublisher';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 
 interface SocialProfileInfo {
   platform: PublishPlatform;
@@ -200,7 +201,8 @@ export function PublishCarouselModal({
     setCaptionAgentBadge(null);
 
     try {
-      const savedGlobal = localStorage.getItem('synergy_global_ai_keys');
+      const orgId = useWorkspaceStore.getState().currentOrganization?.id || 'org-crosstech';
+      const savedGlobal = localStorage.getItem(`synergy_global_ai_keys_${orgId}`);
       const globalKeys = savedGlobal ? JSON.parse(savedGlobal) : {};
       const res = await fetch('/api/ai/refine-caption', {
         method: 'POST',

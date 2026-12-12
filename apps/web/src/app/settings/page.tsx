@@ -140,7 +140,7 @@ export default function SettingsPage() {
         } catch {}
       }
 
-      const savedAi = localStorage.getItem('synergy_global_ai_keys');
+      const savedAi = localStorage.getItem(`synergy_global_ai_keys_${orgId}`);
       if (savedAi) {
         try {
           setGlobalAiKeys((prev) => ({ ...prev, ...JSON.parse(savedAi) }));
@@ -179,7 +179,7 @@ export default function SettingsPage() {
           setGlobalAiKeys((prev) => {
             const next = { ...prev, ...data.globalAiKeys };
             if (typeof window !== 'undefined') {
-              localStorage.setItem('synergy_global_ai_keys', JSON.stringify(next));
+              localStorage.setItem(`synergy_global_ai_keys_${orgId}`, JSON.stringify(next));
             }
             return next;
           });
@@ -200,7 +200,7 @@ export default function SettingsPage() {
     if (typeof window !== 'undefined') {
       localStorage.setItem(`synergy_brandkit_${bizId}`, JSON.stringify(brandKit));
       localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(socialCreds));
-      localStorage.setItem('synergy_global_ai_keys', JSON.stringify(globalAiKeys));
+      localStorage.setItem(`synergy_global_ai_keys_${orgId}`, JSON.stringify(globalAiKeys));
     }
 
     await saveWorkspaceSettingsToSupabase({

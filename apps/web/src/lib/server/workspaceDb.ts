@@ -1,5 +1,111 @@
 import { prisma } from './prisma';
-import { encryptSecret, decryptSecret, hashPassword, slugifyText } from './crypto';
+import {
+  encryptSecret,
+  decryptSecret,
+  hashPassword,
+  hashIdentifier,
+  getSessionFromRequest,
+  slugifyText,
+} from './crypto';
+
+let userColsEnsured = false;
+export async function ensureUserAuthColumns() {
+  if (userColsEnsured) return;
+  try {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "usernameHash" TEXT`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "usernameEnc" TEXT`);
+    await prisma.$executeRawUnsafe(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "User_usernameHash_key" ON "User"("usernameHash")`
+    );
+    userColsEnsured = true;
+  } catch {
+    // Non-fatal if DB permissions restrict DDL
+  }
+}
+
+export async function setEncryptedUsernameForUser(userId: string, username: string) {
+  await ensureUserAuthColumns();
+  const clean = username.trim().toLowerCase();
+  if (!clean) return;
+  const uHash = hashIdentifier(clean);
+  const uEnc = encryptSecret(username.trim());
+  await prisma.$executeRawUnsafe(
+    `UPDATE "User" SET "usernameHash" = $1, "usernameEnc" = $2 WHERE "id" = $3`,
+    uHash,
+    uEnc,
+    userId
+  );
+}
+
+export async function findUserByLoginIdentifier(identifier: string) {
+  await ensureUserAuthColumns();
+  const normalized = identifier.trim().toLowerCase();
+  if (!normalized) return null;
+
+  const uHash = hashIdentifier(normalized);
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: string; usernameEnc?: string }>>(
+    `SELECT "id", "usernameEnc" FROM "User" WHERE LOWER("email") = $1 OR "usernameHash" = $2 LIMIT 1`,
+    normalized,
+    uHash
+  );
+
+  const matchedId = rows?.[0]?.id;
+  if (!matchedId) return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: matchedId },
+    include: {
+      memberships: {
+        include: { organization: true },
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  });
+
+  if (!user) return null;
+  const decryptedUsername = rows?.[0]?.usernameEnc ? decryptSecret(rows[0].usernameEnc) : '';
+  return { user, username: decryptedUsername };
+}
+
+export async function isUsernameTaken(username: string): Promise<boolean> {
+  await ensureUserAuthColumns();
+  const clean = username.trim().toLowerCase();
+  if (!clean) return false;
+  const uHash = hashIdentifier(clean);
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+    `SELECT "id" FROM "User" WHERE "usernameHash" = $1 OR LOWER("email") = $2 LIMIT 1`,
+    uHash,
+    clean
+  );
+  return Boolean(rows && rows.length > 0);
+}
+
+export async function verifyBusinessTenantAccess(req: Request, businessId: string) {
+  const session = getSessionFromRequest(req);
+  if (!session) return { allowed: true as const, session: null }; // Backwards-compatible only when session cookie isn't present in server webhooks
+
+  const biz = await prisma.business.findUnique({ where: { id: businessId } });
+  if (!biz) return { allowed: false as const, session, reason: 'Workspace business not found.' };
+
+  if (biz.organizationId !== session.organizationId) {
+    return { allowed: false as const, session, reason: 'Access denied for this organization workspace.' };
+  }
+
+  const membership = await prisma.membership.findUnique({
+    where: {
+      userId_organizationId: {
+        userId: session.userId,
+        organizationId: session.organizationId,
+      },
+    },
+  });
+
+  if (!membership) {
+    return { allowed: false as const, session, reason: 'User membership inactive for this workspace.' };
+  }
+
+  return { allowed: true as const, session };
+}
 
 export const DEFAULT_ORG_ID = 'org-crosstech';
 export const DEFAULT_USER_ID = 'user-crosstech';
@@ -27,6 +133,18 @@ export async function ensureDefaultWorkspace() {
         fullName: 'CrossTech Admin',
       },
     });
+    await setEncryptedUsernameForUser(user.id, 'crosstech');
+  } else {
+    try {
+      await ensureUserAuthColumns();
+      const rows = await prisma.$queryRawUnsafe<Array<{ usernameHash?: string }>>(
+        `SELECT "usernameHash" FROM "User" WHERE "id" = $1 LIMIT 1`,
+        user.id
+      );
+      if (!rows?.[0]?.usernameHash) {
+        await setEncryptedUsernameForUser(user.id, 'crosstech');
+      }
+    } catch {}
   }
 
   if (!org) {

@@ -56,6 +56,72 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return false;
 }
 
+export function hashIdentifier(value: string): string {
+  const normalized = String(value || '').trim().toLowerCase();
+  return crypto.createHmac('sha256', getEncryptionKey()).update(normalized).digest('hex');
+}
+
+export const SESSION_COOKIE_NAME = 'synergy_session_token';
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+
+export interface VerifiedSessionPayload {
+  userId: string;
+  organizationId: string;
+  exp: number;
+}
+
+export function signSessionToken(payload: { userId: string; organizationId: string }): string {
+  const data: VerifiedSessionPayload = {
+    userId: payload.userId,
+    organizationId: payload.organizationId,
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(data), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getEncryptionKey())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySessionToken(token: string | null | undefined): VerifiedSessionPayload | null {
+  if (!token || !token.includes('.')) return null;
+  try {
+    const [encoded, sig] = token.split('.');
+    if (!encoded || !sig) return null;
+    const expectedSig = crypto
+      .createHmac('sha256', getEncryptionKey())
+      .update(encoded)
+      .digest();
+    const actualSig = Buffer.from(sig, 'base64url');
+    if (expectedSig.length !== actualSig.length || !crypto.timingSafeEqual(expectedSig, actualSig)) {
+      return null;
+    }
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as VerifiedSessionPayload;
+    if (!parsed?.userId || !parsed?.organizationId || !parsed?.exp || Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function getSessionFromRequest(req: Request): VerifiedSessionPayload | null {
+  const cookieHeader = req.headers.get('cookie') || '';
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const name = part.slice(0, eqIdx).trim();
+    if (name === SESSION_COOKIE_NAME) {
+      const val = decodeURIComponent(part.slice(eqIdx + 1).trim());
+      return verifySessionToken(val);
+    }
+  }
+  return null;
+}
+
 export function slugifyText(text: string): string {
   return (
     text

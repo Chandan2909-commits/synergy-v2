@@ -57,7 +57,9 @@ export async function migrateLocalStorageToSupabase(
 
   const brandKit = readLocalJson<Record<string, any>>(`synergy_brandkit_${businessId}`);
   const socialCreds = readLocalJson<Record<string, any>>(`synergy_social_creds_${businessId}`);
-  const globalAiKeys = readLocalJson<Record<string, string>>('synergy_global_ai_keys');
+  const globalAiKeys = readLocalJson<Record<string, string>>(
+    `synergy_global_ai_keys_${organizationId}`
+  );
   const personas = readLocalJson<Array<Record<string, any>>>(`synergy_personas_${businessId}`);
   const customTemplates = readLocalJson<Record<string, any>>(
     `synergy_custom_templates_${businessId}`

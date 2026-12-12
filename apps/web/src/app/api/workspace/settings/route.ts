@@ -10,6 +10,7 @@ import {
   getSocialCredsForBusiness,
   upsertGlobalAiKeysForOrg,
   getGlobalAiKeysForOrg,
+  verifyBusinessTenantAccess,
   safeJsonParse,
 } from '@/lib/server/workspaceDb';
 
@@ -23,7 +24,14 @@ export async function GET(req: Request) {
 
     const { organization: defaultOrg } = await ensureDefaultWorkspace();
     const business = await resolveBusinessRecord(requestedBizId);
-    const orgId = requestedOrgId || business.organizationId || defaultOrg.id;
+    const tenantCheck = await verifyBusinessTenantAccess(req, business.id);
+    if (!tenantCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: tenantCheck.reason || 'Access denied to workspace settings.' },
+        { status: 403 }
+      );
+    }
+    const orgId = tenantCheck.session?.organizationId || requestedOrgId || business.organizationId || defaultOrg.id;
 
     const bk = await ensureBrandKit(business.id, business.name);
     const socialCreds = await getSocialCredsForBusiness(business.id);
@@ -133,7 +141,14 @@ export async function PUT(req: Request) {
     } = body;
 
     const business = await resolveBusinessRecord(businessId);
-    const orgId = organizationId || business.organizationId;
+    const tenantCheck = await verifyBusinessTenantAccess(req, business.id);
+    if (!tenantCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: tenantCheck.reason || 'Cross-tenant settings update forbidden.' },
+        { status: 403 }
+      );
+    }
+    const orgId = tenantCheck.session?.organizationId || organizationId || business.organizationId;
 
     if (organizationName && String(organizationName).trim()) {
       await prisma.organization.updateMany({

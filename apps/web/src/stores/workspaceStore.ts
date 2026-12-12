@@ -38,11 +38,12 @@ interface WorkspaceState {
   logout: () => void;
   createOrgAndUser: (
     userName: string,
+    username: string,
     email: string,
     orgName: string,
     businessName: string,
     industry: string,
-    password?: string
+    password: string
   ) => Promise<{ success: boolean; error?: string }>;
   updateOrganizationName: (name: string) => Promise<boolean>;
   toggleSidebar: () => void;
@@ -107,6 +108,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const res = await fetch(`/api/workspace?${params.toString()}`, {
         cache: 'no-store',
       });
+      if (res.status === 401 || res.status === 403) {
+        clearStoredSession();
+        set({
+          isAuthenticated: false,
+          isHydrated: true,
+        });
+        return;
+      }
       if (!res.ok) {
         set({ isHydrated: true });
         return;
@@ -117,9 +126,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return;
       }
 
-      const dbBusinesses: Business[] = Array.isArray(data.businesses) && data.businesses.length > 0
-        ? data.businesses
-        : DEFAULT_BUSINESSES;
+      const dbBusinesses: Business[] = Array.isArray(data.businesses) ? data.businesses : [];
+      if (dbBusinesses.length === 0) {
+        set({ isHydrated: true });
+        return;
+      }
 
       const resolvedBizId =
         dbBusinesses.find((b) => b.id === (stored.currentBusinessId || get().currentBusinessId))?.id ||
@@ -188,8 +199,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return { success: false, error: data?.error || 'Invalid credentials.' };
       }
 
-      const businesses: Business[] = data.businesses?.length ? data.businesses : DEFAULT_BUSINESSES;
-      const firstBizId = businesses[0].id;
+      const businesses: Business[] = Array.isArray(data.businesses) ? data.businesses : [];
+      const firstBizId = businesses[0]?.id || '';
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('synergy_auth', 'true');
@@ -221,19 +232,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   logout: () => {
     clearStoredSession();
+    if (typeof window !== 'undefined') {
+      fetch('/api/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'logout' }),
+      }).catch(() => {});
+    }
     set({
       isAuthenticated: false,
       isHydrated: false,
+      currentOrganization: DEFAULT_ORGANIZATION,
+      currentUser: DEFAULT_USER,
+      businesses: DEFAULT_BUSINESSES,
+      currentBusinessId: 'biz-crosstech',
     });
   },
 
   createOrgAndUser: async (
     userName: string,
+    username: string,
     email: string,
     orgName: string,
     businessName: string,
     industry: string,
-    password = 'crosstech123'
+    password: string
   ) => {
     try {
       const res = await fetch('/api/workspace', {
@@ -242,6 +265,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         body: JSON.stringify({
           action: 'signup',
           fullName: userName,
+          username,
           email,
           password,
           organizationName: orgName,
@@ -255,7 +279,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
 
       const businesses: Business[] = data.businesses || [];
-      const firstBizId = businesses[0]?.id || 'biz-crosstech';
+      const firstBizId = businesses[0]?.id || '';
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('synergy_auth', 'true');

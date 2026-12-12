@@ -68,9 +68,10 @@ import {
 type CategoryFilter = 'All' | InhouseTemplate['category'];
 
 export default function TemplatesPage() {
-  const { getCurrentBusiness, setTopbarLoading } = useWorkspaceStore();
+  const { getCurrentBusiness, currentOrganization, setTopbarLoading } = useWorkspaceStore();
   const business = getCurrentBusiness();
   const bizId = business?.id || 'biz-crosstech';
+  const orgId = currentOrganization?.id || 'org-crosstech';
 
   // Custom Templates persisted in localStorage
   const [customTemplates, setCustomTemplates] = useState<Record<string, InhouseTemplate>>({});
@@ -157,15 +158,19 @@ export default function TemplatesPage() {
     } catch {}
 
     try {
-      const savedKeys = localStorage.getItem('synergy_global_ai_keys');
+      const savedKeys = localStorage.getItem(`synergy_global_ai_keys_${orgId}`);
       if (savedKeys) {
         const parsedKeys = JSON.parse(savedKeys);
         if (parsedKeys && typeof parsedKeys === 'object') setGlobalAiKeys(parsedKeys);
+      } else {
+        setGlobalAiKeys({});
       }
       const savedPersonas = localStorage.getItem(`synergy_personas_${bizId}`);
       if (savedPersonas) {
         const parsedPersonas = JSON.parse(savedPersonas);
         if (Array.isArray(parsedPersonas)) setAiPersonas(parsedPersonas);
+      } else {
+        setAiPersonas([]);
       }
     } catch {}
 
@@ -221,7 +226,7 @@ export default function TemplatesPage() {
           localStorage.setItem(`synergy_brandkit_${bizId}`, JSON.stringify(data.brandKit));
         }
         if (data.globalAiKeys) {
-          localStorage.setItem('synergy_global_ai_keys', JSON.stringify(data.globalAiKeys));
+          localStorage.setItem(`synergy_global_ai_keys_${orgId}`, JSON.stringify(data.globalAiKeys));
           setGlobalAiKeys(data.globalAiKeys);
         }
         if (Array.isArray(data.personas) && data.personas.length > 0) {
@@ -266,7 +271,7 @@ export default function TemplatesPage() {
     return () => {
       cancelled = true;
     };
-  }, [bizId, business?.name]);
+  }, [bizId, orgId, business?.name]);
 
   const persistAuthorProfile = (next: TemplateAuthorProfile) => {
     setAuthorProfile(next);
@@ -376,7 +381,7 @@ export default function TemplatesPage() {
     let aiConfig: any = {};
 
     try {
-      const savedKeys = localStorage.getItem('synergy_global_ai_keys');
+      const savedKeys = localStorage.getItem(`synergy_global_ai_keys_${orgId}`);
       if (savedKeys) {
         const parsedKeys = JSON.parse(savedKeys);
         if (parsedKeys && typeof parsedKeys === 'object') setGlobalAiKeys(parsedKeys);
@@ -394,7 +399,7 @@ export default function TemplatesPage() {
     } catch {}
 
     try {
-      const savedGlobal = localStorage.getItem('synergy_global_ai_keys');
+      const savedGlobal = localStorage.getItem(`synergy_global_ai_keys_${orgId}`);
       const globalKeys = savedGlobal ? JSON.parse(savedGlobal) : {};
       const savedPersonas = localStorage.getItem(`synergy_personas_${bizId}`);
       const personas = savedPersonas ? JSON.parse(savedPersonas) : [];
@@ -412,7 +417,7 @@ export default function TemplatesPage() {
     } catch {}
 
     return { brandKit, aiConfig };
-  }, [bizId, business?.name]);
+  }, [bizId, orgId, business?.name]);
 
   // Filter templates list based on category & search
   const filteredTemplates = Object.values(allTemplatesMap).filter((tpl) => {
