@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import dns from 'dns';
+import https from 'https';
 import { prisma } from './prisma';
 import { getSocialCredsForBusiness, resolveBusinessRecord, safeJsonParse } from './workspaceDb';
 
@@ -24,6 +26,70 @@ function getSupabaseConfig() {
   return { url, key };
 }
 
+function httpsRequestWithPublicDns(
+  input: string,
+  init?: RequestInit
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(input);
+    const resolver = new dns.Resolver();
+    resolver.setServers(['1.1.1.1', '8.8.8.8']);
+
+    resolver.resolve4(parsed.hostname, (dnsErr, addresses) => {
+      if (dnsErr || !addresses || addresses.length === 0) {
+        return reject(dnsErr || new Error(`DNS resolution failed for ${parsed.hostname}`));
+      }
+      const headersObj: Record<string, string> = {};
+      if (init?.headers) {
+        if (init.headers instanceof Headers) {
+          init.headers.forEach((v, k) => {
+            headersObj[k] = v;
+          });
+        } else if (Array.isArray(init.headers)) {
+          for (const [k, v] of init.headers) headersObj[k] = v;
+        } else {
+          Object.assign(headersObj, init.headers);
+        }
+      }
+
+      const req = https.request(
+        {
+          host: addresses[0],
+          port: parsed.port ? Number(parsed.port) : 443,
+          path: `${parsed.pathname}${parsed.search}`,
+          method: init?.method || 'GET',
+          servername: parsed.hostname,
+          headers: {
+            ...headersObj,
+            Host: parsed.host,
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+          res.on('end', () => {
+            const bodyBuf = Buffer.concat(chunks);
+            resolve(
+              new Response(bodyBuf, {
+                status: res.statusCode || 200,
+                statusText: res.statusMessage || '',
+              })
+            );
+          });
+        }
+      );
+
+      req.on('error', reject);
+      if (init?.body) {
+        if (typeof init.body === 'string' || Buffer.isBuffer(init.body)) {
+          req.write(init.body);
+        }
+      }
+      req.end();
+    });
+  });
+}
+
 async function fetchWithRetry(
   input: string,
   init?: RequestInit,
@@ -33,10 +99,18 @@ async function fetchWithRetry(
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       return await fetch(input, init);
-    } catch (err) {
+    } catch (err: any) {
       lastErr = err;
+      const code = err?.cause?.code || err?.code;
+      if (code === 'EAI_AGAIN' || code === 'ENOTFOUND') {
+        try {
+          return await httpsRequestWithPublicDns(input, init);
+        } catch (fallbackErr) {
+          lastErr = fallbackErr;
+        }
+      }
       if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, attempt * 800));
+        await new Promise((r) => setTimeout(r, attempt * 600));
       }
     }
   }
