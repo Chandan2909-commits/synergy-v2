@@ -3,6 +3,7 @@ import {
   getBrandDetailsForAI,
   summarizeBrandDetailsForPrompt,
 } from '@/lib/server/brandContext';
+import { getGlobalAiKeysForOrg, resolveBusinessRecord } from '@/lib/server/workspaceDb';
 import {
   applyCanvasDimensionsToCss,
   generateCssStyleVariations,
@@ -41,10 +42,11 @@ async function callConfiguredLLM(
   userPrompt: string,
   aiConfig?: AiConfigPayload,
   options?: { jsonMode?: boolean; maxTokens?: number }
-): Promise<{ text: string; providerLabel: string } | null> {
+): Promise<{ text: string; providerLabel: string; errors?: string[] } | { text: null; providerLabel: null; errors: string[] }> {
   const jsonMode = options?.jsonMode ?? true;
   const maxTokens = options?.maxTokens ?? 3000;
   const globalKeys = aiConfig?.globalKeys || {};
+  const errors: string[] = [];
 
   const candidates: Array<{
     provider: string;
@@ -70,7 +72,7 @@ async function callConfiguredLLM(
     });
   };
 
-  // 1. Prefer explicitly configured persona provider/key
+  // 1. Prefer explicitly configured provider/model (auto-upgrading deprecated model IDs)
   if (aiConfig?.provider) {
     const p = aiConfig.provider.toLowerCase();
     const keyFromConfig =
@@ -87,28 +89,43 @@ async function callConfiguredLLM(
         : p === 'openrouter'
         ? process.env.OPENROUTER_API_KEY
         : '');
-    // Upgrade legacy default gemini-1.5-flash to current fast flash models first
-    if (p === 'gemini' && aiConfig.model === 'gemini-1.5-flash') {
-      pushCandidate('gemini', keyFromConfig, 'gemini-2.5-flash');
-      pushCandidate('gemini', keyFromConfig, 'gemini-2.0-flash');
+    if (p === 'gemini') {
+      const m = aiConfig.model || '';
+      if (/^gemini-(1\.5|2\.0|2\.5)-flash/i.test(m)) {
+        pushCandidate('gemini', keyFromConfig, 'gemini-3.5-flash-lite');
+        pushCandidate('gemini', keyFromConfig, 'gemini-flash-latest');
+      } else {
+        pushCandidate('gemini', keyFromConfig, m || 'gemini-3.5-flash');
+        pushCandidate('gemini', keyFromConfig, 'gemini-3.5-flash-lite');
+      }
+    } else if (p === 'groq') {
+      const m = aiConfig.model || '';
+      if (/^llama-3\.(1|3)-/i.test(m)) {
+        pushCandidate('groq', keyFromConfig, 'openai/gpt-oss-120b');
+        pushCandidate('groq', keyFromConfig, 'openai/gpt-oss-20b');
+      } else {
+        pushCandidate('groq', keyFromConfig, m || 'openai/gpt-oss-120b');
+        pushCandidate('groq', keyFromConfig, 'openai/gpt-oss-20b');
+      }
     } else {
       pushCandidate(p, keyFromConfig, aiConfig.model);
     }
   }
 
-  // 2. Try any available keys in globalKeys or process.env
+  // 2. Fallback to all other configured active keys/models
   const geminiKey = globalKeys.gemini || process.env.GEMINI_API_KEY;
-  pushCandidate('gemini', geminiKey, 'gemini-2.5-flash');
-  pushCandidate('gemini', geminiKey, 'gemini-2.0-flash');
+  pushCandidate('gemini', geminiKey, 'gemini-3.5-flash-lite');
+  pushCandidate('gemini', geminiKey, 'gemini-flash-latest');
+  pushCandidate('groq', globalKeys.groq || process.env.GROQ_API_KEY, 'openai/gpt-oss-120b');
+  pushCandidate('groq', globalKeys.groq || process.env.GROQ_API_KEY, 'openai/gpt-oss-20b');
   pushCandidate('openai', globalKeys.openai || process.env.OPENAI_API_KEY, 'gpt-4o-mini');
-  pushCandidate('groq', globalKeys.groq || process.env.GROQ_API_KEY, 'llama-3.3-70b-versatile');
   pushCandidate('anthropic', globalKeys.anthropic || process.env.ANTHROPIC_API_KEY, 'claude-3-5-sonnet-20241022');
   pushCandidate('openrouter', globalKeys.openrouter || process.env.OPENROUTER_API_KEY, 'openai/gpt-4o-mini');
 
   for (const cand of candidates) {
     try {
       if (cand.provider === 'gemini') {
-        const model = cand.model || 'gemini-2.0-flash';
+        const model = cand.model || 'gemini-3.5-flash-lite';
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cand.apiKey}`,
           {
@@ -129,6 +146,9 @@ async function callConfiguredLLM(
           const data = await res.json();
           const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
           if (text) return { text, providerLabel: `Gemini (${model})` };
+        } else {
+          const errBody = await res.text().catch(() => '');
+          errors.push(`Gemini(${model}): HTTP ${res.status} ${errBody.slice(0, 140)}`);
         }
       }
 
@@ -142,7 +162,7 @@ async function callConfiguredLLM(
         const model =
           cand.model ||
           (cand.provider === 'groq'
-            ? 'llama-3.3-70b-versatile'
+            ? 'openai/gpt-oss-120b'
             : cand.provider === 'openrouter'
             ? 'openai/gpt-4o-mini'
             : 'gpt-4o-mini');
@@ -169,6 +189,9 @@ async function callConfiguredLLM(
           const data = await res.json();
           const text = data.choices?.[0]?.message?.content;
           if (text) return { text, providerLabel: `${cand.provider.toUpperCase()} (${model})` };
+        } else {
+          const errBody = await res.text().catch(() => '');
+          errors.push(`${cand.provider}(${model}): HTTP ${res.status} ${errBody.slice(0, 140)}`);
         }
       }
 
@@ -192,14 +215,18 @@ async function callConfiguredLLM(
           const data = await res.json();
           const text = data.content?.[0]?.text;
           if (text) return { text, providerLabel: `Claude (${model})` };
+        } else {
+          const errBody = await res.text().catch(() => '');
+          errors.push(`Anthropic(${model}): HTTP ${res.status} ${errBody.slice(0, 140)}`);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
+      errors.push(`${cand.provider}: ${err?.message || 'network error'}`);
       console.warn(`[Carousel AI] Provider ${cand.provider} failed, trying next:`, err);
     }
   }
 
-  return null;
+  return { text: null, providerLabel: null, errors };
 }
 
 function extractJsonObject(raw: string): any {
@@ -449,17 +476,31 @@ export async function POST(req: Request) {
       aiConfig = {},
     } = payload;
 
-    // Always read saved Brand Identity & What We Do from Supabase, then summarize to save tokens
-    const brandDetails = await getBrandDetailsForAI(businessId, brandKit);
+    // Always read saved Brand Identity, What We Do & DB AI keys from Supabase
+    const resolvedBiz = await resolveBusinessRecord(businessId);
+    const [brandDetails, dbGlobalKeys] = await Promise.all([
+      getBrandDetailsForAI(resolvedBiz.id, brandKit),
+      getGlobalAiKeysForOrg(resolvedBiz.organizationId),
+    ]);
+    const mergedAiConfig: AiConfigPayload = {
+      ...aiConfig,
+      globalKeys: {
+        ...dbGlobalKeys,
+        ...(aiConfig?.globalKeys || {}),
+      },
+    };
+
     const brandName = brandDetails.brandName;
     const brandVoice = brandDetails.brandVoice.join(', ');
     const restrictions = brandDetails.contentRestrictions.join('; ');
-    const personaNote = aiConfig?.systemInstructions ? `\nWriting Agent Voice Instructions: ${aiConfig.systemInstructions}` : '';
+    const personaNote = mergedAiConfig?.systemInstructions
+      ? `\nWriting Agent Voice Instructions: ${mergedAiConfig.systemInstructions}`
+      : '';
 
     const brandBrief = await summarizeBrandDetailsForPrompt(brandDetails, async (sys, usr) => {
-      const res = await callConfiguredLLM(sys, usr, aiConfig, {
+      const res = await callConfiguredLLM(sys, usr, mergedAiConfig, {
         jsonMode: false,
-        maxTokens: 220,
+        maxTokens: 280,
       });
       return res?.text || null;
     });
@@ -507,8 +548,8 @@ CRITICAL RULES:
 
       const userPrompt = `Content Objective:\n"""\n${prompt}\n"""\n\nGenerate exactly ${slideCount} slides.`;
 
-      const llmRes = await callConfiguredLLM(systemPrompt, userPrompt, aiConfig);
-      if (llmRes) {
+      const llmRes = await callConfiguredLLM(systemPrompt, userPrompt, mergedAiConfig);
+      if (llmRes.text) {
         try {
           const parsed = extractJsonObject(llmRes.text);
           if (Array.isArray(parsed?.slides) && parsed.slides.length > 0) {
@@ -593,20 +634,10 @@ CRITICAL RULES:
   }
 }`;
 
-        const textUserPrompt = `Overall Content Objective: "${prompt}"
-Slide ${slideIndex + 1} of ${totalSlides}.
-Current Slide Fields:
-- Tag: ${currentSlide.tag || ''}
-- Stat: ${currentSlide.stat || ''}
-- Headline: ${currentSlide.headline || ''}
-- Body: ${currentSlide.body || ''}
-- Footer Left: ${currentSlide.footerText || ''}
-- Footer Right: ${currentSlide.footerBadge || ''}
-${instruction ? `Extra User Instruction: "${instruction}"` : ''}
-Tone: ${tone}, Length: ${length}. Rewrite now.`;
+        const textUserPrompt = `User Request / Prompt:\n"""\n${prompt}\n"""\n\nTarget Slide ${slideIndex + 1} of ${totalSlides}.\nCurrent Slide Fields:\n- Tag: ${currentSlide.tag || ''}\n- Stat: ${currentSlide.stat || ''}\n- Headline: ${currentSlide.headline || ''}\n- Body: ${currentSlide.body || ''}\n- Footer Left: ${currentSlide.footerText || ''}\n- Footer Right: ${currentSlide.footerBadge || ''}\n${instruction && instruction !== prompt ? `Additional Instruction: "${instruction}"` : ''}\nTone: ${tone}, Length: ${length}. Refer strictly to the Brand Identity above and execute the user's request cleanly.`;
 
-        const llmTextRes = await callConfiguredLLM(textSystemPrompt, textUserPrompt, aiConfig);
-        if (llmTextRes) {
+        const llmTextRes = await callConfiguredLLM(textSystemPrompt, textUserPrompt, mergedAiConfig);
+        if (llmTextRes.text) {
           try {
             const parsed = extractJsonObject(llmTextRes.text);
             const s = parsed?.slide || parsed;
@@ -670,8 +701,8 @@ Current CSS:\n\`\`\`css\n${currentCss}\n\`\`\`
 ${instruction ? `Design preference: "${instruction}"` : ''}
 Generate 3 distinct, high-contrast CSS variations.`;
 
-        const llmCssRes = await callConfiguredLLM(cssSystemPrompt, cssUserPrompt, aiConfig);
-        if (llmCssRes) {
+        const llmCssRes = await callConfiguredLLM(cssSystemPrompt, cssUserPrompt, mergedAiConfig);
+        if (llmCssRes.text) {
           try {
             const parsed = extractJsonObject(llmCssRes.text);
             if (Array.isArray(parsed?.variations) && parsed.variations.length > 0) {
@@ -721,56 +752,48 @@ Generate 3 distinct, high-contrast CSS variations.`;
         targetChannel === 'x'
           ? 'X (Twitter) single post strictly <= 275 characters'
           : targetChannel === 'threads'
-            ? 'Meta Threads conversational post <= 480 characters'
-            : 'Cross-platform Threads & X post strictly <= 275 characters so it fits X cleanly';
+            ? 'Meta Threads post <= 480 characters'
+            : 'Cross-platform Threads & X post <= 275 characters so it fits X cleanly';
 
-      const sysPrompt = `You write high-engagement short-form posts for ${channelLabel}.
+      const sysPrompt = `You are an expert social copywriter writing a ${channelLabel}.
 
 ${brandBrief.compactBlock}
 
 CRITICAL RULES:
-1. Ground the message in the condensed Brand Brief above.
-2. Tone="${tone}" (business = executive sharp; harsh_truth = blunt contrarian; motivational = high conviction; analytical = crisp logic/numbers).
-3. Length="${length}" while strictly staying within ${maxChars} characters total!
-4. Never wrap in quotes or add meta commentary.${personaNote}
-5. Return ONLY valid JSON: { "text": "Your final post copy" }`;
+1. Refer directly to the Brand Identity, What We Do, Offerings, and Audience above — use specific product/brand details (e.g. only mention specific products requested in the prompt if the user scopes to them).
+2. Fulfill the user's prompt completely — never echo or summarize the user's instructions back as a generic headline.
+3. Tone="${tone}" (business = executive & authentic; harsh_truth = blunt contrarian; motivational = high conviction; analytical = crisp logic/numbers).
+4. Length="${length}" while staying strictly within ${maxChars} characters total!
+5. Never wrap the text in surrounding quotes or meta commentary.${personaNote}
+6. Return ONLY valid JSON: { "text": "Your final post copy" }`;
 
-      const usrPrompt = `User Prompt: "${prompt || instruction}"
-${payload.currentText ? `Current Draft:\n"""\n${String(payload.currentText).slice(0, 500)}\n"""` : ''}
-Generate the final ${channelLabel}.`;
+      const usrPrompt = `User Prompt:\n"""\n${prompt || instruction}\n"""\n\n${payload.currentText ? `Current Draft:\n"""\n${String(payload.currentText).slice(0, 500)}\n"""\n\n` : ''}Write the final post using our Brand Identity and fulfilling the User Prompt above.`;
 
-      const llmTextRes = await callConfiguredLLM(sysPrompt, usrPrompt, aiConfig, {
+      const llmTextRes = await callConfiguredLLM(sysPrompt, usrPrompt, mergedAiConfig, {
         jsonMode: true,
-        maxTokens: 600,
+        maxTokens: 700,
       });
 
-      let finalText = '';
-      let providerUsed = 'Synergy Structured Engine';
-      let source: 'llm' | 'smart-fallback' = 'smart-fallback';
-
-      if (llmTextRes) {
-        try {
-          const parsed = extractJsonObject(llmTextRes.text);
-          if (typeof parsed?.text === 'string' && parsed.text.trim()) {
-            finalText = parsed.text.trim();
-            providerUsed = llmTextRes.providerLabel;
-            source = 'llm';
-          }
-        } catch {
-          if (llmTextRes.text.trim()) {
-            finalText = llmTextRes.text.trim().replace(/^"|"$/g, '');
-            providerUsed = llmTextRes.providerLabel;
-            source = 'llm';
-          }
-        }
+      if (!llmTextRes.text) {
+        const errList = llmTextRes.errors || [];
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              errList.length > 0
+                ? `Configured AI model failed: ${errList[0]}`
+                : 'No valid AI provider key configured in Settings → AI Keys.',
+          },
+          { status: 502 }
+        );
       }
 
-      if (!finalText) {
-        const fallbackTopic = String(prompt || instruction || brandName).trim();
-        finalText =
-          tone === 'harsh_truth'
-            ? `Most teams overcomplicate ${fallbackTopic}.\n\n${brandName} focuses on execution systems that actually compound.\n\nKeep it simple. Ship every day.`
-            : `${brandName} perspective on ${fallbackTopic}:\n\nClarity beats complexity. Focus on the repeatable workflow that moves the needle today.`;
+      let finalText = '';
+      try {
+        const parsed = extractJsonObject(llmTextRes.text);
+        finalText = typeof parsed?.text === 'string' ? parsed.text.trim() : llmTextRes.text.trim();
+      } catch {
+        finalText = llmTextRes.text.trim().replace(/^"|"$/g, '');
       }
 
       if (targetChannel !== 'threads' && finalText.length > 280) {
@@ -780,8 +803,8 @@ Generate the final ${channelLabel}.`;
       return NextResponse.json({
         success: true,
         text: finalText,
-        source,
-        provider: providerUsed,
+        source: 'llm',
+        provider: llmTextRes.providerLabel,
         brandSummaryStats,
       });
     }

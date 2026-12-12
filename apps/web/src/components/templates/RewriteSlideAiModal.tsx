@@ -71,8 +71,9 @@ const PROVIDER_MODELS_CATALOG: Record<
   gemini: {
     title: 'Google Gemini',
     models: [
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', hint: 'Fast & latest reasoning' },
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', hint: 'Low-latency balanced' },
+      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', hint: 'Fast & flagship generation' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', hint: 'Ultra-fast & low token cost' },
+      { id: 'gemini-flash-latest', label: 'Gemini Flash Latest', hint: 'Always-current Flash alias' },
     ],
   },
   openai: {
@@ -92,8 +93,9 @@ const PROVIDER_MODELS_CATALOG: Record<
   groq: {
     title: 'Groq Cloud',
     models: [
-      { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B', hint: 'Ultra-fast LPU inference' },
-      { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B', hint: 'Lightweight instant' },
+      { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Groq)', hint: 'High-reasoning LPU model' },
+      { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Groq)', hint: 'Ultra-fast compact LPU' },
+      { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (Groq)', hint: 'Sharp structured writing' },
     ],
   },
   openrouter: {
@@ -104,6 +106,17 @@ const PROVIDER_MODELS_CATALOG: Record<
     ],
   },
 };
+
+function normalizeLegacyModel(provider: string, rawModel: string): string {
+  const m = (rawModel || '').trim();
+  if (provider === 'gemini' && /^gemini-(1\.5|2\.0|2\.5)-flash/i.test(m)) {
+    return 'gemini-3.5-flash-lite';
+  }
+  if (provider === 'groq' && /^llama-3\.(1|3)-/i.test(m)) {
+    return 'openai/gpt-oss-120b';
+  }
+  return m;
+}
 
 export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   isOpen,
@@ -145,16 +158,17 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
       if (p.isEnabled === false || !p.provider || !p.model) continue;
       const prov = p.provider.toLowerCase();
       if (!hasProviderCredential(prov, p.apiKey)) continue;
+      const resolvedModel = normalizeLegacyModel(prov, p.model);
 
-      const dedupeKey = `${prov}::${p.model}::${p.role || p.title || ''}`;
+      const dedupeKey = `${prov}::${resolvedModel}::${p.role || p.title || ''}`;
       if (seenKeys.has(dedupeKey)) continue;
       seenKeys.add(dedupeKey);
 
       list.push({
-        id: `persona-${p.role || p.title || prov}-${p.model}`,
+        id: `persona-${p.role || p.title || prov}-${resolvedModel}`,
         provider: prov,
-        model: p.model,
-        label: p.model,
+        model: resolvedModel,
+        label: resolvedModel,
         providerTitle: p.title || PROVIDER_MODELS_CATALOG[prov]?.title || prov.toUpperCase(),
         subtitle: p.apiKey?.trim()
           ? 'Configured Persona Agent Key'
@@ -433,7 +447,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                 <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center gap-2.5 text-xs font-semibold text-purple-900">
                   <Sparkles className="w-4 h-4 text-purple-600 animate-spin shrink-0" />
                   <span>
-                    Summarizing Brand Identity &amp; Settings first, then generating with{' '}
+                    Referring to your Brand Identity &amp; generating content with{' '}
                     <span className="font-extrabold">{selectedModel.label}</span>...
                   </span>
                 </div>
@@ -445,7 +459,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
           <p className="text-[11px] text-slate-500">
-            Reads &amp; condenses your Brand Identity &amp; What We Do from Settings to save tokens.
+            Sends your exact prompt directly to the model alongside your Brand Identity in Settings.
           </p>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -464,7 +478,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
               className="btn btn-primary text-xs px-4 py-2 flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-md disabled:opacity-40"
             >
               <Sparkles className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-              <span>{isGenerating ? 'Summarizing & Generating...' : 'Summarize & Generate'}</span>
+              <span>{isGenerating ? 'Generating...' : 'Generate Content'}</span>
             </button>
           </div>
         </div>

@@ -150,7 +150,7 @@ export async function summarizeBrandDetailsForPrompt(
   const rawBlock = details.promptBlock || '';
   const rawChars = rawBlock.length;
 
-  if (rawChars <= 520) {
+  if (rawChars <= 2400) {
     return {
       compactBlock: rawBlock,
       rawChars,

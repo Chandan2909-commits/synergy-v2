@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getBrandDetailsForAI } from '@/lib/server/brandContext';
+import { getGlobalAiKeysForOrg, resolveBusinessRecord } from '@/lib/server/workspaceDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,63 +88,91 @@ export async function POST(req: Request) {
       provider = 'gemini',
       model,
       apiKey,
+      globalKeys = {},
     } = body;
 
-    // Read full Brand Identity & What We Do from Supabase before refining caption
-    const brandDetails = await getBrandDetailsForAI(businessId, { brandName: rawBrandName });
+    const resolvedBiz = await resolveBusinessRecord(businessId);
+    const [brandDetails, dbGlobalKeys] = await Promise.all([
+      getBrandDetailsForAI(resolvedBiz.id, { brandName: rawBrandName }),
+      getGlobalAiKeysForOrg(resolvedBiz.organizationId),
+    ]);
+    const mergedKeys: Record<string, string> = { ...dbGlobalKeys, ...globalKeys };
     const brandName = brandDetails.brandName || rawBrandName;
     const systemPromptWithBrand = `${WRITING_AGENT_SYSTEM_PROMPT}\n\n${brandDetails.promptBlock}`;
 
     const trimmedCaption = caption.trim() || 'Excited to share our latest tactical framework for autonomous AI operations!';
 
-    // 1. Try Gemini API if an API key is available
-    const geminiKey = (apiKey && provider === 'gemini' ? apiKey : process.env.GEMINI_API_KEY || '').trim();
+    // 1. Try Gemini API (active Flash models)
+    const geminiKey = (apiKey && provider === 'gemini' ? apiKey : mergedKeys.gemini || process.env.GEMINI_API_KEY || '').trim();
     if (geminiKey) {
+      const requestedModel = model && !/^gemini-(1\.5|2\.0|2\.5)-flash/i.test(model) ? model : 'gemini-3.5-flash-lite';
+      for (const geminiModel of [requestedModel, 'gemini-flash-latest']) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
+          const prompt = `Style guideline: ${style}. Brand Name: ${brandName}.\n\nRefine this draft caption:\n"""\n${trimmedCaption}\n"""`;
+
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              system_instruction: { parts: [{ text: systemPromptWithBrand }] },
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.75, maxOutputTokens: 1024 },
+            }),
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (generatedText && generatedText.trim().length > 10) {
+              return NextResponse.json({
+                success: true,
+                refinedCaption: generatedText.trim(),
+                agent: `Content Writer (${geminiModel})`,
+                source: 'gemini-api',
+              });
+            }
+          }
+        } catch (err: any) {
+          console.warn(`[Gemini Refine ${geminiModel} Notice]:`, err.message);
+        }
+      }
+    }
+
+    // 2. Try Groq API if available
+    const groqKey = (apiKey && provider === 'groq' ? apiKey : mergedKeys.groq || process.env.GROQ_API_KEY || '').trim();
+    if (groqKey) {
       try {
-        const geminiModel = model || 'gemini-2.0-flash';
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
-
-        const prompt = `Style guideline: ${style}. Brand Name: ${brandName}.\n\nRefine this draft Instagram caption:\n"""\n${trimmedCaption}\n"""`;
-
-        const res = await fetch(url, {
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
           body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: systemPromptWithBrand }],
-            },
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: prompt }],
-              },
+            model: 'openai/gpt-oss-120b',
+            messages: [
+              { role: 'system', content: systemPromptWithBrand },
+              { role: 'user', content: `Style: ${style}. Brand: ${brandName}.\nRefine this caption:\n${trimmedCaption}` },
             ],
-            generationConfig: {
-              temperature: 0.75,
-              maxOutputTokens: 1024,
-            },
+            temperature: 0.75,
+            max_tokens: 1024,
           }),
         });
-
         if (res.ok) {
           const data = await res.json();
-          const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          const generatedText = data.choices?.[0]?.message?.content;
           if (generatedText && generatedText.trim().length > 10) {
             return NextResponse.json({
               success: true,
               refinedCaption: generatedText.trim(),
-              agent: `Content Writer (${geminiModel})`,
-              source: 'gemini-api',
+              agent: 'Content Writer (Groq GPT-OSS 120B)',
+              source: 'groq-api',
             });
           }
         }
-      } catch (err: any) {
-        console.warn('[Gemini Refine Notice, using in-house engine]:', err.message);
-      }
+      } catch {}
     }
 
-    // 2. Try OpenAI API if an OpenAI key is available
-    const openaiKey = (apiKey && provider === 'openai' ? apiKey : process.env.OPENAI_API_KEY || '').trim();
+    // 3. Try OpenAI API if available
+    const openaiKey = (apiKey && provider === 'openai' ? apiKey : mergedKeys.openai || process.env.OPENAI_API_KEY || '').trim();
     if (openaiKey) {
       try {
         const openAiModel = model || 'gpt-4o-mini';
