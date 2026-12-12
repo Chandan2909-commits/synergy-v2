@@ -5,7 +5,7 @@ import { ensureDefaultWorkspace, resolveBusinessRecord, safeJsonParse } from '@/
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_SLOTS = ['09:00', '12:00', '15:00', '18:00', '21:00'];
-export const DEFAULT_PLATFORM_FORMATS: Record<string, 'carousel' | 'text_only' | 'both'> = {
+const DEFAULT_PLATFORM_FORMATS: Record<string, 'carousel' | 'text_only' | 'both'> = {
   instagram: 'carousel',
   threads: 'both',
   x: 'both',
@@ -13,7 +13,7 @@ export const DEFAULT_PLATFORM_FORMATS: Record<string, 'carousel' | 'text_only' |
   linkedin: 'text_only',
 };
 
-export function parseTargetPlatformConfig(raw: string | null | undefined) {
+function parseTargetPlatformConfig(raw: string | null | undefined) {
   const parsed = safeJsonParse<any>(raw, ['instagram']);
   if (Array.isArray(parsed)) {
     return {

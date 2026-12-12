@@ -143,28 +143,6 @@ export default function CalendarPage() {
     return () => clearInterval(interval);
   }, [syncScheduledPosts]);
 
-  // AUTOMATED DUE-POST QUEUE WATCHER (Triggers scheduled posts automatically via official Social APIs)
-  useEffect(() => {
-    const queueInterval = setInterval(() => {
-      if (isDispatchingRef.current) return;
-
-      const now = Date.now();
-      const duePost = scheduledPosts.find(
-        (p) => (!p.status || p.status === 'scheduled') && new Date(p.scheduledFor).getTime() <= now
-      );
-
-      if (duePost && !dispatchedPostIdsRef.current.has(duePost.id)) {
-        dispatchedPostIdsRef.current.add(duePost.id);
-        setScheduledPosts((prev) =>
-          prev.map((p) => (p.id === duePost.id ? { ...p, status: 'publishing' as const } : p))
-        );
-        handleDispatchNow(duePost);
-      }
-    }, 5000);
-
-    return () => clearInterval(queueInterval);
-  }, [scheduledPosts]);
-
   // Month Navigation Handlers
   const handlePrevMonth = () => {
     setViewDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
