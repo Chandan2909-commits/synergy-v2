@@ -105,12 +105,10 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 md:p-8 bg-[#f5f6f8]">
-      {/* Outer Card Container */}
-      <div className="w-full max-w-5xl bg-white rounded-[2rem] shadow-2xl border border-slate-100 flex flex-col lg:flex-row overflow-hidden min-h-[640px]">
-        {/* Left Side: Auth Form */}
-        <div className="w-full lg:w-1/2 p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
-          <div>
+    <div className="min-h-screen w-full bg-white flex flex-col lg:flex-row">
+      {/* Left Side: Auth Form */}
+      <div className="w-full lg:w-1/2 min-h-[520px] lg:min-h-screen p-8 sm:p-12 lg:p-20 flex flex-col justify-center">
+        <div className="w-full max-w-md mx-auto">
             {/* Logo / Brand Header */}
             <div className="flex items-center gap-2 mb-8">
               <div className="w-8 h-8 rounded-lg bg-neutral-900 flex items-center justify-center text-white font-bold text-sm shadow-sm">
@@ -382,37 +380,14 @@ function LoginContent() {
           </div>
         </div>
 
-        {/* Right Side: Uploaded Auth Illustration Card */}
-        <div className="w-full lg:w-1/2 p-4 lg:p-6 bg-slate-50 flex items-center justify-center">
-          <div className="w-full h-full min-h-[460px] rounded-[1.75rem] bg-white border border-slate-100 shadow-lg flex flex-col justify-between p-6 select-none overflow-hidden">
-            <div className="flex justify-between items-center">
-              <span className="px-3 py-1 rounded-full bg-slate-900 text-[11px] font-bold tracking-wide uppercase text-white">
-                Synergy Platform
-              </span>
-              <div className="w-8 h-8 rounded-full bg-purple-50 border border-purple-100 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-purple-600" />
-              </div>
-            </div>
-
-            <div className="flex-1 flex items-center justify-center py-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/auth-illustration.jpg"
-                alt="Synergy OS Authentication & Workspace Access"
-                className="w-full max-w-[360px] h-auto object-contain"
-              />
-            </div>
-
-            <div className="space-y-1.5 pt-2 border-t border-slate-100">
-              <h2 className="font-heading font-extrabold text-xl lg:text-2xl leading-tight text-neutral-900">
-                One workspace. Entire AI marketing workforce.
-              </h2>
-              <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                Strategists, copywriters, visual designers, and QA agents isolated cleanly per workspace.
-              </p>
-            </div>
-          </div>
-        </div>
+      {/* Right Side: Full-Height Illustration Panel */}
+      <div className="w-full lg:w-1/2 lg:min-h-screen bg-white lg:border-l border-slate-100 flex items-center justify-center p-8 lg:p-16 select-none">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/auth-illustration.jpg"
+          alt="Synergy OS Authentication"
+          className="w-full max-w-[520px] h-auto object-contain"
+        />
       </div>
     </div>
   );
