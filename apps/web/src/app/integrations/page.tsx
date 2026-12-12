@@ -24,8 +24,9 @@ import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 
 export default function IntegrationsPage() {
-  const { getCurrentBusiness, setTopbarLoading } = useWorkspaceStore();
+  const { isAuthenticated, getCurrentBusiness, setTopbarLoading } = useWorkspaceStore();
   const business = getCurrentBusiness();
+  const [isSyncingCreds, setIsSyncingCreds] = useState(false);
 
   // Password visibility state per platform & field
   const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
@@ -122,26 +123,44 @@ export default function IntegrationsPage() {
 
   // Load saved credentials from localStorage then sync with Supabase
   useEffect(() => {
-    const bizId = business?.id || 'biz-crosstech';
+    if (!isAuthenticated || !business?.id) return;
+    const bizId = business.id;
+
+    const mergePlatformCreds = (prev: typeof platforms, source: Record<string, any>) => {
+      const mergeOne = <T extends { permissions: string[] }>(base: T, incoming?: Record<string, any>): T => {
+        if (!incoming) return base;
+        return {
+          ...base,
+          ...incoming,
+          permissions:
+            Array.isArray(incoming.permissions) && incoming.permissions.length > 0
+              ? incoming.permissions
+              : base.permissions,
+        };
+      };
+      return {
+        ...prev,
+        instagram: mergeOne(prev.instagram, source.instagram),
+        linkedin: mergeOne(prev.linkedin, source.linkedin),
+        x: mergeOne(prev.x, source.x),
+        threads: mergeOne(prev.threads, source.threads),
+        facebook: mergeOne(prev.facebook, source.facebook),
+      };
+    };
+
     if (typeof window !== 'undefined') {
       const storageKey = `synergy_social_creds_${bizId}`;
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          setPlatforms((prev) => ({
-            ...prev,
-            instagram: { ...prev.instagram, ...(parsed.instagram || {}) },
-            linkedin: { ...prev.linkedin, ...(parsed.linkedin || {}) },
-            x: { ...prev.x, ...(parsed.x || {}) },
-            threads: { ...prev.threads, ...(parsed.threads || {}) },
-            facebook: { ...prev.facebook, ...(parsed.facebook || {}) },
-          }));
+          setPlatforms((prev) => mergePlatformCreds(prev, parsed));
         } catch {}
       }
     }
 
     let cancelled = false;
+    setIsSyncingCreds(true);
     fetch(`/api/workspace/settings?businessId=${encodeURIComponent(bizId)}`, {
       cache: 'no-store',
     })
@@ -151,26 +170,22 @@ export default function IntegrationsPage() {
         const sc = data.socialCreds;
         if (Object.keys(sc).length === 0) return;
         setPlatforms((prev) => {
-          const next = {
-            ...prev,
-            instagram: { ...prev.instagram, ...(sc.instagram || {}) },
-            linkedin: { ...prev.linkedin, ...(sc.linkedin || {}) },
-            x: { ...prev.x, ...(sc.x || {}) },
-            threads: { ...prev.threads, ...(sc.threads || {}) },
-            facebook: { ...prev.facebook, ...(sc.facebook || {}) },
-          };
+          const next = mergePlatformCreds(prev, sc);
           if (typeof window !== 'undefined') {
             localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(next));
           }
           return next;
         });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsSyncingCreds(false);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [business?.id]);
+  }, [isAuthenticated, business?.id]);
 
   const handleTestConnection = async (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     setFeedback(null);
@@ -415,6 +430,13 @@ export default function IntegrationsPage() {
           </button>
         }
       />
+
+      {isSyncingCreds && (
+        <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs font-semibold text-blue-800 flex items-center gap-2">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+          <span>Loading your encrypted Meta, Threads, Facebook &amp; social API keys from Supabase...</span>
+        </div>
+      )}
 
       {feedback && feedback.id === 'global' && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-bold text-emerald-800 animate-fade-in flex items-center gap-2">

@@ -22,7 +22,6 @@ export async function GET(req: Request) {
     const requestedBizId = searchParams.get('businessId');
     const requestedOrgId = searchParams.get('organizationId');
 
-    const { organization: defaultOrg } = await ensureDefaultWorkspace();
     const business = await resolveBusinessRecord(requestedBizId);
     const tenantCheck = await verifyBusinessTenantAccess(req, business.id);
     if (!tenantCheck.allowed) {
@@ -31,11 +30,20 @@ export async function GET(req: Request) {
         { status: tenantCheck.status || 403 }
       );
     }
-    const orgId = tenantCheck.session?.organizationId || requestedOrgId || business.organizationId || defaultOrg.id;
+    const orgId = tenantCheck.session?.organizationId || requestedOrgId || business.organizationId;
 
-    const bk = await ensureBrandKit(business.id, business.name);
-    const socialCreds = await getSocialCredsForBusiness(business.id);
-    const globalAiKeys = await getGlobalAiKeysForOrg(orgId);
+    const [bk, socialCreds, globalAiKeys, dbPersonas, extRows] = await Promise.all([
+      ensureBrandKit(business.id, business.name),
+      getSocialCredsForBusiness(business.id),
+      getGlobalAiKeysForOrg(orgId),
+      prisma.aIPersona.findMany({ orderBy: { createdAt: 'asc' } }),
+      prisma
+        .$queryRawUnsafe<Array<{ brandIdentity?: string; whatWeDo?: string }>>(
+          `SELECT "brandIdentity", "whatWeDo" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
+          business.id
+        )
+        .catch(() => [] as Array<{ brandIdentity?: string; whatWeDo?: string }>),
+    ]);
 
     const storedPersonas = safeJsonParse<Array<Record<string, any>>>(bk.aiPersonasJson, []).map(
       (p) => ({
@@ -44,24 +52,8 @@ export async function GET(req: Request) {
       })
     );
 
-    const dbPersonas = await prisma.aIPersona.findMany({
-      orderBy: { createdAt: 'asc' },
-    });
-
-    let brandIdentity = '';
-    let whatWeDo = '';
-    try {
-      const extRows = await prisma.$queryRawUnsafe<
-        Array<{ brandIdentity?: string; whatWeDo?: string }>
-      >(
-        `SELECT "brandIdentity", "whatWeDo" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
-        business.id
-      );
-      if (extRows?.[0]) {
-        brandIdentity = extRows[0].brandIdentity || '';
-        whatWeDo = extRows[0].whatWeDo || '';
-      }
-    } catch {}
+    const brandIdentity = extRows?.[0]?.brandIdentity || '';
+    const whatWeDo = extRows?.[0]?.whatWeDo || '';
 
     return NextResponse.json({
       success: true,
