@@ -22,8 +22,6 @@ import {
   ArrowRight,
   CheckCircle2,
   RotateCcw,
-  Lock,
-  Unlock,
   History,
   BookmarkPlus,
   UserCircle2,
@@ -37,6 +35,12 @@ import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import { PublishCarouselModal } from '@/components/publish/PublishCarouselModal';
 import { ScaledSlidePreview, ScaledImagePreview } from '@/components/templates/ScaledSlidePreview';
 import { CreateTemplateModal } from '@/components/templates/CreateTemplateModal';
+import {
+  RewriteSlideAiModal,
+  RewriteActionMode,
+  RewriteLengthPreset,
+  RewriteTonePreset,
+} from '@/components/templates/RewriteSlideAiModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
   CANVAS_PRESETS,
@@ -62,9 +66,6 @@ import {
 } from '@/lib/carouselTemplates';
 
 type CategoryFilter = 'All' | InhouseTemplate['category'];
-type RewriteAction = 'text_only' | 'restyle_only' | 'both';
-type TonePreset = 'business' | 'harsh_truth' | 'motivational' | 'analytical';
-type LengthPreset = 'shorter' | 'standard' | 'longer';
 
 export default function TemplatesPage() {
   const { getCurrentBusiness, setTopbarLoading } = useWorkspaceStore();
@@ -106,11 +107,10 @@ export default function TemplatesPage() {
   const [activeTab, setActiveTab] = useState<'preview' | 'compiled'>('preview');
   const [previewCompileKey, setPreviewCompileKey] = useState<number>(0);
 
-  // Canvas Dimensions & Design Lock
+  // Canvas Dimensions
   const [canvasPreset, setCanvasPreset] = useState<CanvasAspectKey>('4:5');
   const [canvasWidth, setCanvasWidth] = useState<number>(360);
   const [canvasHeight, setCanvasHeight] = useState<number>(450);
-  const [isDesignLocked, setIsDesignLocked] = useState<boolean>(true);
 
   // Version History (Undo support)
   const [versionHistory, setVersionHistory] = useState<TemplateVersionSnapshot[]>([]);
@@ -122,15 +122,12 @@ export default function TemplatesPage() {
   const [isCompiling, setIsCompiling] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // AI State
+  // AI State & Rewrite Slide Modal
   const [isGeneratingAi, setIsGeneratingAi] = useState<boolean>(false);
-
-  // Rewrite Slide with AI Options Panel & Style Variations Picker
-  const [isRewritePanelOpen, setIsRewritePanelOpen] = useState<boolean>(false);
-  const [rewriteAction, setRewriteAction] = useState<RewriteAction>('text_only');
-  const [rewriteTone, setRewriteTone] = useState<TonePreset>('business');
-  const [rewriteLength, setRewriteLength] = useState<LengthPreset>('standard');
-  const [rewriteInstruction, setRewriteInstruction] = useState<string>('');
+  const [isRewriteModalOpen, setIsRewriteModalOpen] = useState<boolean>(false);
+  const [globalAiKeys, setGlobalAiKeys] = useState<Record<string, string>>({});
+  const [configuredEnvProviders, setConfiguredEnvProviders] = useState<Record<string, boolean>>({});
+  const [aiPersonas, setAiPersonas] = useState<Array<Record<string, any>>>([]);
   const [styleVariations, setStyleVariations] = useState<StyleVariation[]>([]);
   const [applyStyleToAllSlides, setApplyStyleToAllSlides] = useState<boolean>(true);
 
@@ -156,6 +153,19 @@ export default function TemplatesPage() {
         if (parsed && typeof parsed === 'object') {
           setCustomTemplates(parsed);
         }
+      }
+    } catch {}
+
+    try {
+      const savedKeys = localStorage.getItem('synergy_global_ai_keys');
+      if (savedKeys) {
+        const parsedKeys = JSON.parse(savedKeys);
+        if (parsedKeys && typeof parsedKeys === 'object') setGlobalAiKeys(parsedKeys);
+      }
+      const savedPersonas = localStorage.getItem(`synergy_personas_${bizId}`);
+      if (savedPersonas) {
+        const parsedPersonas = JSON.parse(savedPersonas);
+        if (Array.isArray(parsedPersonas)) setAiPersonas(parsedPersonas);
       }
     } catch {}
 
@@ -212,9 +222,16 @@ export default function TemplatesPage() {
         }
         if (data.globalAiKeys) {
           localStorage.setItem('synergy_global_ai_keys', JSON.stringify(data.globalAiKeys));
+          setGlobalAiKeys(data.globalAiKeys);
         }
         if (Array.isArray(data.personas) && data.personas.length > 0) {
           localStorage.setItem(`synergy_personas_${bizId}`, JSON.stringify(data.personas));
+          setAiPersonas(data.personas);
+        } else if (Array.isArray(data.defaultPersonas) && data.defaultPersonas.length > 0) {
+          setAiPersonas(data.defaultPersonas);
+        }
+        if (data.configuredEnvProviders && typeof data.configuredEnvProviders === 'object') {
+          setConfiguredEnvProviders(data.configuredEnvProviders);
         }
 
         const remoteBrandLogo = data.brandKit?.logoUrl || data.brandKit?.iconUrl || '';
@@ -357,6 +374,19 @@ export default function TemplatesPage() {
     if (typeof window === 'undefined') return { brandKit: {}, aiConfig: {} };
     let brandKit: any = { brandName: business?.name || 'CrossTech' };
     let aiConfig: any = {};
+
+    try {
+      const savedKeys = localStorage.getItem('synergy_global_ai_keys');
+      if (savedKeys) {
+        const parsedKeys = JSON.parse(savedKeys);
+        if (parsedKeys && typeof parsedKeys === 'object') setGlobalAiKeys(parsedKeys);
+      }
+      const savedPersonas = localStorage.getItem(`synergy_personas_${bizId}`);
+      if (savedPersonas) {
+        const parsedPersonas = JSON.parse(savedPersonas);
+        if (Array.isArray(parsedPersonas)) setAiPersonas(parsedPersonas);
+      }
+    } catch {}
 
     try {
       const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
@@ -612,12 +642,20 @@ export default function TemplatesPage() {
   };
 
   // --------------------------------------------------------------------------
-  // REWRITE / RESTYLE CURRENT SLIDE WITH AI
-  // Respects Lock Design toggle, Tone presets, Length, & generates 3 CSS variations
+  // REWRITE / RESTYLE CURRENT SLIDE WITH AI (VIA MODAL + BRAND BRIEF SUMMARY)
   // --------------------------------------------------------------------------
-  const handleExecuteRewriteSlide = async () => {
-    const trimmed = rewriteInstruction.trim() || currentSlide.headline;
-    const effectiveAction: RewriteAction = isDesignLocked ? 'text_only' : rewriteAction;
+  const handleExecuteRewriteSlide = async (params: {
+    provider: string;
+    model: string;
+    apiKey?: string;
+    systemInstructions?: string;
+    prompt: string;
+    action: RewriteActionMode;
+    tone: RewriteTonePreset;
+    length: RewriteLengthPreset;
+  }) => {
+    const trimmed = params.prompt.trim() || currentSlide.headline;
+    const effectiveAction: RewriteActionMode = params.action;
 
     pushVersionSnapshot(
       effectiveAction === 'restyle_only'
@@ -630,7 +668,7 @@ export default function TemplatesPage() {
     setStyleVariations([]);
 
     try {
-      const { brandKit, aiConfig } = readLocalAiPayload();
+      const { brandKit, aiConfig: baseAiConfig } = readLocalAiPayload();
       const activeRawHtml = applyCanvasDimensionsToHtml(
         getPlaceholderCodeForSlide(currentSlide),
         canvasWidth,
@@ -648,16 +686,23 @@ export default function TemplatesPage() {
           totalSlides: templateSlides.length,
           currentSlide,
           rewriteAction: effectiveAction,
-          tone: rewriteTone,
-          length: rewriteLength,
-          instruction: rewriteInstruction,
-          lockDesign: isDesignLocked,
+          tone: params.tone,
+          length: params.length,
+          instruction: trimmed,
+          lockDesign: false,
           currentHtml: activeRawHtml,
           canvasWidth,
           canvasHeight,
           platforms: ['instagram', 'linkedin'],
           brandKit,
-          aiConfig,
+          aiConfig: {
+            ...baseAiConfig,
+            provider: params.provider,
+            model: params.model,
+            apiKey: params.apiKey || globalAiKeys[params.provider] || baseAiConfig?.apiKey || '',
+            systemInstructions: params.systemInstructions || '',
+            globalKeys: { ...(baseAiConfig?.globalKeys || {}), ...globalAiKeys },
+          },
         }),
       });
 
@@ -683,21 +728,31 @@ export default function TemplatesPage() {
           setCompiledImages([]);
         }
 
-        if (!isDesignLocked && Array.isArray(data.variations) && data.variations.length > 0) {
+        const savedTok = data.brandSummaryStats?.estimatedTokensSaved;
+        const tokenNote =
+          typeof savedTok === 'number' && savedTok > 0
+            ? ` (Saved ~${savedTok} tokens via Brand Brief)`
+            : '';
+
+        setIsRewriteModalOpen(false);
+        if (Array.isArray(data.variations) && data.variations.length > 0) {
           setStyleVariations(data.variations);
-          showToast(`✨ Generated ${data.variations.length} CSS style variations! Pick one below.`);
-        } else {
-          setIsRewritePanelOpen(false);
           showToast(
-            isDesignLocked
-              ? `✨ Slide ${activeSlideIdx + 1} copy rewritten (Design Locked — HTML/CSS untouched).`
-              : `✨ Slide ${activeSlideIdx + 1} updated via ${data.provider || 'AI'}!`
+            `✨ Generated ${data.variations.length} CSS style variations via ${data.provider || params.model}!${tokenNote}`,
+            4500
+          );
+        } else {
+          showToast(
+            `✨ Slide ${activeSlideIdx + 1} rewritten via ${data.provider || params.model}!${tokenNote}`,
+            4500
           );
         }
+      } else {
+        throw new Error(data.error || 'Rewrite failed');
       }
     } catch (err) {
       console.error('Rewrite slide error:', err);
-      showToast('Could not complete rewrite. Check your settings or try again.');
+      showToast('Could not complete rewrite. Check your AI key in Settings or try again.');
     } finally {
       setIsGeneratingAi(false);
       setTopbarLoading(false);
@@ -706,11 +761,6 @@ export default function TemplatesPage() {
 
   // Apply chosen CSS variation WITHOUT altering HTML markup or {{placeholders}}
   const handleApplyStyleVariation = (variation: StyleVariation) => {
-    if (isDesignLocked) {
-      showToast('🔒 Design is locked. Unlock design to apply CSS restyles.');
-      return;
-    }
-
     pushVersionSnapshot(`Before Style "${variation.name}"`);
 
     const applyToSlide = (slide: InhouseTemplateSlide) => {
@@ -1316,34 +1366,8 @@ export default function TemplatesPage() {
                   </select>
                 </div>
 
-                {/* Design Lock + Version History + Save Template */}
+                {/* Version History + Save Template */}
                 <div className="flex flex-wrap items-center gap-1.5 relative">
-                  {/* Lock Design Toggle */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !isDesignLocked;
-                      setIsDesignLocked(next);
-                      if (next && rewriteAction !== 'text_only') {
-                        setRewriteAction('text_only');
-                      }
-                      showToast(
-                        next
-                          ? '🔒 Design Locked: AI can only edit text variables, never HTML/CSS.'
-                          : '🔓 Design Unlocked: AI restyling & CSS variations enabled.'
-                      );
-                    }}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-all ${
-                      isDesignLocked
-                        ? 'bg-amber-50 text-amber-800 border-amber-300 shadow-xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                    title="When locked, AI can only edit variable text fields and cannot modify HTML or CSS."
-                  >
-                    {isDesignLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                    <span>{isDesignLocked ? 'Design Locked' : 'Design Unlocked'}</span>
-                  </button>
-
                   {/* Undo / Version History */}
                   <button
                     type="button"
@@ -1461,13 +1485,9 @@ export default function TemplatesPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsRewritePanelOpen(!isRewritePanelOpen)}
+                    onClick={() => setIsRewriteModalOpen(true)}
                     disabled={isGeneratingAi}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border ${
-                      isRewritePanelOpen
-                        ? 'bg-purple-600 text-white border-purple-600'
-                        : 'text-purple-700 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 border-purple-200'
-                    }`}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border text-purple-700 hover:text-purple-800 bg-purple-50 hover:bg-purple-100 border-purple-200"
                   >
                     <Wand2 className="w-3.5 h-3.5" />
                     <span>Rewrite Slide with AI</span>
@@ -1484,131 +1504,8 @@ export default function TemplatesPage() {
                 </div>
               </div>
 
-              {/* Rewrite Slide with AI Options Panel */}
-              {isRewritePanelOpen && (
-                <div className="p-4 rounded-xl bg-purple-50/70 border border-purple-200 space-y-3 animate-fade-in">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-purple-950 flex items-center gap-1.5">
-                      <Wand2 className="w-3.5 h-3.5 text-purple-600" />
-                      <span>AI Rewrite &amp; Restyle Options (Slide {activeSlideIdx + 1})</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsRewritePanelOpen(false)}
-                      className="text-purple-500 hover:text-purple-800"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Mode Selector */}
-                  <div className="space-y-1">
-                    <span className="block text-[10px] font-bold text-purple-900 uppercase">
-                      Action Mode {isDesignLocked && '(Design Locked — Only Text Editable)'}
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                      {[
-                        { id: 'text_only', label: 'Rewrite Text Only', disabled: false },
-                        { id: 'restyle_only', label: 'Restyle CSS Only', disabled: isDesignLocked },
-                        { id: 'both', label: 'Both (Text + Restyle)', disabled: isDesignLocked },
-                      ].map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          disabled={opt.disabled}
-                          onClick={() => setRewriteAction(opt.id as RewriteAction)}
-                          className={`px-3 py-2 rounded-lg text-xs font-bold border transition-all text-center ${
-                            rewriteAction === opt.id
-                              ? 'bg-purple-700 text-white border-purple-700 shadow-sm'
-                              : 'bg-white text-slate-700 border-purple-200 hover:bg-purple-100/60'
-                          } disabled:opacity-40 disabled:cursor-not-allowed`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Tone & Length Presets */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <span className="block text-[10px] font-bold text-purple-900 uppercase mb-1">
-                        Tone Preset
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {[
-                          { id: 'business', label: 'Business' },
-                          { id: 'harsh_truth', label: 'Harsh Truth' },
-                          { id: 'motivational', label: 'Motivational' },
-                          { id: 'analytical', label: 'Analytical' },
-                        ].map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setRewriteTone(t.id as TonePreset)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                              rewriteTone === t.id
-                                ? 'bg-neutral-900 text-white border-neutral-900'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {t.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-[10px] font-bold text-purple-900 uppercase mb-1">
-                        Copy Length
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {[
-                          { id: 'shorter', label: 'Shorter' },
-                          { id: 'standard', label: 'Standard' },
-                          { id: 'longer', label: 'Longer' },
-                        ].map((l) => (
-                          <button
-                            key={l.id}
-                            type="button"
-                            onClick={() => setRewriteLength(l.id as LengthPreset)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                              rewriteLength === l.id
-                                ? 'bg-neutral-900 text-white border-neutral-900'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {l.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Extra Instruction */}
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={rewriteInstruction}
-                      onChange={(e) => setRewriteInstruction(e.target.value)}
-                      placeholder="Optional focus (e.g. emphasize cash flow discipline, use minimal dark style)..."
-                      className="flex-1 h-9 px-3 bg-white border border-purple-200 rounded-lg text-xs text-neutral-900 outline-none focus:border-purple-600"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleExecuteRewriteSlide}
-                      disabled={isGeneratingAi}
-                      className="btn btn-primary text-xs bg-purple-700 hover:bg-purple-800 px-4 h-9 flex items-center justify-center gap-1.5 shrink-0"
-                    >
-                      <Sparkles className={`w-3.5 h-3.5 ${isGeneratingAi ? 'animate-spin' : ''}`} />
-                      <span>{isGeneratingAi ? 'Working...' : 'Run AI Rewrite'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Style Variations Picker (Shown after Restyle generates 3 options) */}
-              {styleVariations.length > 0 && !isDesignLocked && (
+              {styleVariations.length > 0 && (
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 animate-fade-in">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -2293,6 +2190,21 @@ export default function TemplatesPage() {
           );
         })}
       </div>
+
+      {/* ========================================================================
+          REWRITE SLIDE WITH AI MODAL (Model Picker + Prompt + Brand Summary)
+          ======================================================================== */}
+      <RewriteSlideAiModal
+        isOpen={isRewriteModalOpen}
+        onClose={() => setIsRewriteModalOpen(false)}
+        slideNumber={activeSlideIdx + 1}
+        currentSlideHeadline={currentSlide?.headline || ''}
+        globalAiKeys={globalAiKeys}
+        configuredEnvProviders={configuredEnvProviders}
+        personas={aiPersonas}
+        isGenerating={isGeneratingAi}
+        onExecuteRewrite={handleExecuteRewriteSlide}
+      />
 
       {/* ========================================================================
           CREATE / EDIT / SAVE-AS CUSTOM TEMPLATE MODAL

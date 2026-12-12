@@ -100,6 +100,13 @@ export async function GET(req: Request) {
       })),
       socialCreds,
       globalAiKeys,
+      configuredEnvProviders: {
+        gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
+        anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+        groq: Boolean(process.env.GROQ_API_KEY?.trim()),
+        openrouter: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+      },
     });
   } catch (err: any) {
     console.error('[Workspace Settings GET Error]', err);

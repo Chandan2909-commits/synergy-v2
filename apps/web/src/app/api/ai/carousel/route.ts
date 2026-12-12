@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
-import { getBrandDetailsForAI } from '@/lib/server/brandContext';
+import {
+  getBrandDetailsForAI,
+  summarizeBrandDetailsForPrompt,
+} from '@/lib/server/brandContext';
 import {
   applyCanvasDimensionsToCss,
   generateCssStyleVariations,
@@ -36,8 +39,11 @@ interface SlideOutput {
 async function callConfiguredLLM(
   systemPrompt: string,
   userPrompt: string,
-  aiConfig?: AiConfigPayload
+  aiConfig?: AiConfigPayload,
+  options?: { jsonMode?: boolean; maxTokens?: number }
 ): Promise<{ text: string; providerLabel: string } | null> {
+  const jsonMode = options?.jsonMode ?? true;
+  const maxTokens = options?.maxTokens ?? 3000;
   const globalKeys = aiConfig?.globalKeys || {};
 
   const candidates: Array<{
@@ -113,8 +119,8 @@ async function callConfiguredLLM(
               contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
               generationConfig: {
                 temperature: 0.75,
-                maxOutputTokens: 3000,
-                responseMimeType: 'application/json',
+                maxOutputTokens: maxTokens,
+                ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
               },
             }),
           }
@@ -154,8 +160,9 @@ async function callConfiguredLLM(
               { role: 'user', content: userPrompt },
             ],
             temperature: 0.75,
-            max_tokens: 3000,
-            response_format: cand.provider === 'openai' ? { type: 'json_object' } : undefined,
+            max_tokens: maxTokens,
+            response_format:
+              jsonMode && cand.provider === 'openai' ? { type: 'json_object' } : undefined,
           }),
         });
         if (res.ok) {
@@ -176,7 +183,7 @@ async function callConfiguredLLM(
           },
           body: JSON.stringify({
             model,
-            max_tokens: 3000,
+            max_tokens: maxTokens,
             system: systemPrompt,
             messages: [{ role: 'user', content: userPrompt }],
           }),
@@ -442,12 +449,26 @@ export async function POST(req: Request) {
       aiConfig = {},
     } = payload;
 
-    // Always read saved Brand Identity & What We Do from Supabase before generating anything
+    // Always read saved Brand Identity & What We Do from Supabase, then summarize to save tokens
     const brandDetails = await getBrandDetailsForAI(businessId, brandKit);
     const brandName = brandDetails.brandName;
     const brandVoice = brandDetails.brandVoice.join(', ');
     const restrictions = brandDetails.contentRestrictions.join('; ');
     const personaNote = aiConfig?.systemInstructions ? `\nWriting Agent Voice Instructions: ${aiConfig.systemInstructions}` : '';
+
+    const brandBrief = await summarizeBrandDetailsForPrompt(brandDetails, async (sys, usr) => {
+      const res = await callConfiguredLLM(sys, usr, aiConfig, {
+        jsonMode: false,
+        maxTokens: 220,
+      });
+      return res?.text || null;
+    });
+    const brandSummaryStats = {
+      rawChars: brandBrief.rawChars,
+      summaryChars: brandBrief.summaryChars,
+      estimatedTokensSaved: brandBrief.estimatedTokensSaved,
+      method: brandBrief.method,
+    };
 
     // ------------------------------------------------------------------------
     // MODE 1: GENERATE FULL CAROUSEL (Variable Values Only — Never Touches HTML)
@@ -456,7 +477,7 @@ export async function POST(req: Request) {
       const systemPrompt = `You are an elite B2B & creator carousel strategist and copywriter.
 Your task is to convert the user's Content Objective into a structured multi-slide carousel tailored strictly to this brand.
 
-${brandDetails.promptBlock}
+${brandBrief.compactBlock}
 
 CRITICAL RULES:
 1. Read and obey the BRAND CONTEXT above before writing anything — align examples, value propositions, offerings, audience tone, and vocabulary with what the company actually does.
@@ -509,6 +530,7 @@ CRITICAL RULES:
               slides: normalized,
               source: 'llm',
               provider: llmRes.providerLabel,
+              brandSummaryStats,
             });
           }
         } catch (parseErr) {
@@ -530,6 +552,7 @@ CRITICAL RULES:
         slides: fallbackSlides,
         source: 'smart-fallback',
         provider: 'Synergy Structured Engine (Add an AI key in Settings for full LLM generation)',
+        brandSummaryStats,
       });
     }
 
@@ -550,7 +573,7 @@ CRITICAL RULES:
       if (effectiveAction === 'text_only' || effectiveAction === 'both') {
         const textSystemPrompt = `You rewrite a single social carousel slide into structured JSON fields.
 
-${brandDetails.promptBlock}
+${brandBrief.compactBlock}
 
 CRITICAL RULES:
 1. Read the BRAND CONTEXT above first and align every claim, offer, and example with this business.
@@ -684,6 +707,7 @@ Generate 3 distinct, high-contrast CSS variations.`;
         variations,
         source,
         provider: providerUsed,
+        brandSummaryStats,
       });
     }
 

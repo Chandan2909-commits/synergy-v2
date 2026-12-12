@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { prisma } from './prisma';
 import { ensureBrandKit, resolveBusinessRecord, safeJsonParse } from './workspaceDb';
 
@@ -93,5 +94,125 @@ export async function getBrandDetailsForAI(
     targetAudience,
     contentRestrictions,
     promptBlock: sections.join('\n'),
+  };
+}
+
+export interface CompactBrandBriefResult {
+  compactBlock: string;
+  rawChars: number;
+  summaryChars: number;
+  estimatedTokensSaved: number;
+  method: 'already-compact' | 'cached' | 'llm-summary' | 'extractive-summary';
+}
+
+const brandSummaryCache = new Map<string, { compactBody: string; rawChars: number }>();
+
+function distillSentence(text: string, maxChars: number): string {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  let out = '';
+  for (const s of sentences) {
+    if ((out + ' ' + s).trim().length > maxChars) break;
+    out = out ? `${out} ${s}` : s;
+  }
+  return out || `${cleaned.slice(0, maxChars - 1).trim()}…`;
+}
+
+export function distillBrandBriefLocally(details: ResolvedBrandDetails): string {
+  const parts = [
+    `Brand: ${details.brandName}${details.websiteUrl ? ` (${details.websiteUrl})` : ''}`,
+    details.tagline ? `Tagline: ${distillSentence(details.tagline, 100)}` : '',
+    details.brandIdentity
+      ? `Identity: ${distillSentence(details.brandIdentity, 190)}`
+      : '',
+    details.whatWeDo ? `Offerings: ${distillSentence(details.whatWeDo, 190)}` : '',
+    details.targetAudience
+      ? `Audience: ${distillSentence(details.targetAudience, 110)}`
+      : '',
+    details.brandVoice.length > 0 ? `Voice: ${details.brandVoice.join(', ')}` : '',
+    details.contentRestrictions.length > 0
+      ? `Avoid: ${details.contentRestrictions.join('; ')}`
+      : '',
+  ].filter(Boolean);
+
+  return parts.join('\n');
+}
+
+/**
+ * Compresses verbose Brand Identity & Settings fields into a concise <=120-word
+ * Brand Brief before prompt execution to drastically cut input token usage.
+ */
+export async function summarizeBrandDetailsForPrompt(
+  details: ResolvedBrandDetails,
+  llmSummarizer?: (systemPrompt: string, userPrompt: string) => Promise<string | null>
+): Promise<CompactBrandBriefResult> {
+  const rawBlock = details.promptBlock || '';
+  const rawChars = rawBlock.length;
+
+  if (rawChars <= 520) {
+    return {
+      compactBlock: rawBlock,
+      rawChars,
+      summaryChars: rawChars,
+      estimatedTokensSaved: 0,
+      method: 'already-compact',
+    };
+  }
+
+  const hash = crypto
+    .createHash('sha1')
+    .update(`${details.businessId}::${rawBlock}`)
+    .digest('hex')
+    .slice(0, 16);
+
+  const cached = brandSummaryCache.get(hash);
+  if (cached) {
+    const compactBlock = `=== CONDENSED BRAND BRIEF ===\n${cached.compactBody}\n=== END BRAND BRIEF ===`;
+    return {
+      compactBlock,
+      rawChars,
+      summaryChars: compactBlock.length,
+      estimatedTokensSaved: Math.max(0, Math.round((rawChars - compactBlock.length) / 4)),
+      method: 'cached',
+    };
+  }
+
+  let compactBody = '';
+  let method: CompactBrandBriefResult['method'] = 'extractive-summary';
+
+  if (llmSummarizer) {
+    try {
+      const llmSummary = await llmSummarizer(
+        'Condense brand settings into a compact <=110-word reference covering Brand, Positioning, What They Do, Audience, Voice, and Restrictions. Plain concise lines only, no markdown.',
+        rawBlock
+      );
+      if (llmSummary && llmSummary.trim().length >= 40) {
+        compactBody = llmSummary.trim();
+        method = 'llm-summary';
+      }
+    } catch {
+      // Fallback cleanly to deterministic distiller below
+    }
+  }
+
+  if (!compactBody) {
+    compactBody = distillBrandBriefLocally(details);
+    method = 'extractive-summary';
+  }
+
+  if (brandSummaryCache.size > 200) {
+    const firstKey = brandSummaryCache.keys().next().value;
+    if (firstKey) brandSummaryCache.delete(firstKey);
+  }
+  brandSummaryCache.set(hash, { compactBody, rawChars });
+
+  const compactBlock = `=== CONDENSED BRAND BRIEF ===\n${compactBody}\n=== END BRAND BRIEF ===`;
+  return {
+    compactBlock,
+    rawChars,
+    summaryChars: compactBlock.length,
+    estimatedTokensSaved: Math.max(0, Math.round((rawChars - compactBlock.length) / 4)),
+    method,
   };
 }
