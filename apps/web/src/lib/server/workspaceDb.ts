@@ -82,13 +82,32 @@ export async function isUsernameTaken(username: string): Promise<boolean> {
 
 export async function verifyBusinessTenantAccess(req: Request, businessId: string) {
   const session = getSessionFromRequest(req);
-  if (!session) return { allowed: true as const, session: null }; // Backwards-compatible only when session cookie isn't present in server webhooks
+  if (!session) {
+    return {
+      allowed: false as const,
+      status: 401 as const,
+      session: null,
+      reason: 'Authentication required.',
+    };
+  }
 
   const biz = await prisma.business.findUnique({ where: { id: businessId } });
-  if (!biz) return { allowed: false as const, session, reason: 'Workspace business not found.' };
+  if (!biz) {
+    return {
+      allowed: false as const,
+      status: 404 as const,
+      session,
+      reason: 'Workspace business not found.',
+    };
+  }
 
   if (biz.organizationId !== session.organizationId) {
-    return { allowed: false as const, session, reason: 'Access denied for this organization workspace.' };
+    return {
+      allowed: false as const,
+      status: 403 as const,
+      session,
+      reason: 'Access denied for this organization workspace.',
+    };
   }
 
   const membership = await prisma.membership.findUnique({
@@ -101,7 +120,12 @@ export async function verifyBusinessTenantAccess(req: Request, businessId: strin
   });
 
   if (!membership) {
-    return { allowed: false as const, session, reason: 'User membership inactive for this workspace.' };
+    return {
+      allowed: false as const,
+      status: 403 as const,
+      session,
+      reason: 'User membership inactive for this workspace.',
+    };
   }
 
   return { allowed: true as const, session };

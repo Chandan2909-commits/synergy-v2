@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     if (!tenantCheck.allowed) {
       return NextResponse.json(
         { success: false, error: tenantCheck.reason || 'Access denied to workspace settings.' },
-        { status: 403 }
+        { status: tenantCheck.status || 403 }
       );
     }
     const orgId = tenantCheck.session?.organizationId || requestedOrgId || business.organizationId || defaultOrg.id;
@@ -145,7 +145,7 @@ export async function PUT(req: Request) {
     if (!tenantCheck.allowed) {
       return NextResponse.json(
         { success: false, error: tenantCheck.reason || 'Cross-tenant settings update forbidden.' },
-        { status: 403 }
+        { status: tenantCheck.status || 403 }
       );
     }
     const orgId = tenantCheck.session?.organizationId || organizationId || business.organizationId;

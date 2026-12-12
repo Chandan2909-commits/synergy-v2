@@ -35,7 +35,7 @@ interface WorkspaceState {
     emailOrUser: string,
     password: string
   ) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
+  logout: () => Promise<void>;
   createOrgAndUser: (
     userName: string,
     username: string,
@@ -56,43 +56,27 @@ interface WorkspaceState {
   getCurrentBusiness: () => Business | undefined;
 }
 
-const DEFAULT_ORGANIZATION = {
-  id: 'org-crosstech',
-  name: 'CrossTech',
-  slug: 'crosstech',
+const EMPTY_ORGANIZATION = {
+  id: '',
+  name: '',
+  slug: '',
 };
 
-const DEFAULT_USER = {
-  id: 'user-crosstech',
-  fullName: 'CrossTech Admin',
-  email: 'crosstech@synergy.internal',
-  role: 'super_admin' as UserRole,
+const EMPTY_USER = {
+  id: '',
+  fullName: '',
+  email: '',
+  role: 'viewer' as UserRole,
 };
-
-const DEFAULT_BUSINESSES: Business[] = [
-  {
-    id: 'biz-crosstech',
-    organizationId: 'org-crosstech',
-    name: 'CrossTech',
-    slug: 'crosstech',
-    description: 'Primary CrossTech AI marketing operations workspace.',
-    industry: 'Technology & AI',
-    timezone: 'UTC',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isAuthenticated: typeof window !== 'undefined' ? localStorage.getItem('synergy_auth') === 'true' : false,
   isHydrated: false,
-  currentOrganization: DEFAULT_ORGANIZATION,
-  currentUser: DEFAULT_USER,
-  businesses: DEFAULT_BUSINESSES,
+  currentOrganization: EMPTY_ORGANIZATION,
+  currentUser: EMPTY_USER,
+  businesses: [],
   currentBusinessId:
-    typeof window !== 'undefined'
-      ? readStoredSession().currentBusinessId || 'biz-crosstech'
-      : 'biz-crosstech',
+    typeof window !== 'undefined' ? readStoredSession().currentBusinessId || '' : '',
   isSidebarCollapsed: false,
   isCommandPaletteOpen: false,
   isTopbarLoading: false,
@@ -144,8 +128,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       set({
         isHydrated: true,
-        currentOrganization: data.organization || DEFAULT_ORGANIZATION,
-        currentUser: data.user || DEFAULT_USER,
+        currentOrganization: data.organization || EMPTY_ORGANIZATION,
+        currentUser: data.user || EMPTY_USER,
         businesses: dbBusinesses,
         currentBusinessId: resolvedBizId,
       });
@@ -161,25 +145,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   login: (emailOrUser?: string) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('synergy_auth', 'true');
-      writeStoredSession({
-        userId: 'user-crosstech',
-        organizationId: 'org-crosstech',
-        currentBusinessId: 'biz-crosstech',
-      });
-    }
     set({
       isAuthenticated: true,
-      currentOrganization: DEFAULT_ORGANIZATION,
       currentUser: {
-        id: 'user-crosstech',
-        fullName: 'CrossTech Admin',
-        email: emailOrUser?.includes('@') ? emailOrUser : 'crosstech@crosstech.io',
-        role: 'super_admin',
+        ...EMPTY_USER,
+        email: emailOrUser || '',
       },
-      businesses: DEFAULT_BUSINESSES,
-      currentBusinessId: 'biz-crosstech',
     });
   },
 
@@ -230,23 +201,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  logout: () => {
+  logout: async () => {
     clearStoredSession();
-    if (typeof window !== 'undefined') {
-      fetch('/api/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'logout' }),
-      }).catch(() => {});
-    }
     set({
       isAuthenticated: false,
       isHydrated: false,
-      currentOrganization: DEFAULT_ORGANIZATION,
-      currentUser: DEFAULT_USER,
-      businesses: DEFAULT_BUSINESSES,
-      currentBusinessId: 'biz-crosstech',
+      currentOrganization: EMPTY_ORGANIZATION,
+      currentUser: EMPTY_USER,
+      businesses: [],
+      currentBusinessId: '',
     });
+    if (typeof window !== 'undefined') {
+      try {
+        await fetch('/api/workspace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'logout' }),
+        });
+      } catch {}
+    }
   },
 
   createOrgAndUser: async (

@@ -65,7 +65,7 @@ export function Topbar() {
               Synergy<span className="text-accent font-extrabold ml-0.5">OS</span>
             </span>
             <span className="text-[9px] uppercase tracking-wider font-semibold text-neutral-400 -mt-0.5">
-              CrossTech
+              {currentOrganization?.name || 'Workspace'}
             </span>
           </div>
         </Link>
@@ -178,17 +178,17 @@ export function Topbar() {
 
         <div className="flex items-center gap-2 py-1 px-3 bg-secondary border border-border rounded-pill">
           <div className="w-6 h-6 rounded-full bg-neutral-900 text-white flex items-center justify-center text-[10.5px] font-bold">
-            {currentUser.fullName.charAt(0).toUpperCase()}
+            {(currentUser.fullName || 'U').charAt(0).toUpperCase()}
           </div>
           <span className="text-[13px] font-semibold text-foreground max-w-[110px] truncate">
-            {currentUser.fullName}
+            {currentUser.fullName || 'Account'}
           </span>
           <button
             type="button"
             title="Logout"
-            onClick={() => {
-              logout();
-              router.push('/login');
+            onClick={async () => {
+              await logout();
+              router.replace('/login');
             }}
             className="text-slate-400 hover:text-red-600 transition-colors ml-0.5 cursor-pointer"
           >

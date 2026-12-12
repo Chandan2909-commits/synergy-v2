@@ -28,12 +28,21 @@ export function FloatingIslandLayout({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (mounted && !isAuthenticated && !isAuthPage) {
-      router.push('/login');
+      router.replace('/login');
     }
   }, [mounted, isAuthenticated, isAuthPage, router]);
 
   if (isAuthPage) {
     return <div className="min-h-screen w-full bg-slate-50">{children}</div>;
+  }
+
+  // Never render workspace chrome or tenant pages when unauthenticated or logging out
+  if (!mounted || !isAuthenticated) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center bg-[#f5f6f8] text-xs font-medium text-slate-400">
+        Redirecting to sign in...
+      </div>
+    );
   }
 
   return (

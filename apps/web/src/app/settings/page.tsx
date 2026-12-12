@@ -32,10 +32,15 @@ import {
 } from '@/lib/workspaceSync';
 
 export default function SettingsPage() {
-  const { getCurrentBusiness, currentOrganization, updateOrganizationName, setTopbarLoading } =
-    useWorkspaceStore();
+  const {
+    isAuthenticated,
+    getCurrentBusiness,
+    currentOrganization,
+    updateOrganizationName,
+    setTopbarLoading,
+  } = useWorkspaceStore();
   const business = getCurrentBusiness();
-  const [orgLegalName, setOrgLegalName] = useState(currentOrganization?.name || 'CrossTech');
+  const [orgLegalName, setOrgLegalName] = useState(currentOrganization?.name || '');
 
   useEffect(() => {
     if (currentOrganization?.name) {
@@ -55,7 +60,7 @@ export default function SettingsPage() {
 
   // Brand Kit State (now with brand icon & logo)
   const [brandKit, setBrandKit] = useState({
-    brandName: business?.name || 'CrossTech',
+    brandName: business?.name || '',
     tagline: '',
     brandIdentity: '',
     whatWeDo: '',
@@ -116,8 +121,9 @@ export default function SettingsPage() {
 
   // Load saved settings from localStorage first, then sync with Supabase
   useEffect(() => {
-    const bizId = business?.id || 'biz-crosstech';
-    const orgId = currentOrganization?.id || 'org-crosstech';
+    if (!isAuthenticated || !business?.id || !currentOrganization?.id) return;
+    const bizId = business.id;
+    const orgId = currentOrganization.id;
 
     if (typeof window !== 'undefined') {
       const savedBrand = localStorage.getItem(`synergy_brandkit_${bizId}`);
@@ -190,7 +196,7 @@ export default function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [business?.id, currentOrganization?.id]);
+  }, [isAuthenticated, business?.id, currentOrganization?.id]);
 
   const handleSave = async () => {
     setTopbarLoading(true);

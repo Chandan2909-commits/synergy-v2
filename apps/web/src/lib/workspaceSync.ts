@@ -28,6 +28,27 @@ export function clearStoredSession() {
   try {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem('synergy_auth');
+    // Purge cached tenant workspace data from browser storage (authoritative copy remains in Supabase)
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith('synergy_brandkit_') ||
+          k.startsWith('synergy_social_creds_') ||
+          k.startsWith('synergy_global_ai_keys') ||
+          k.startsWith('synergy_personas_') ||
+          k.startsWith('synergy_custom_templates_') ||
+          k.startsWith('synergy_author_profile_') ||
+          k.startsWith('synergy_scheduled_posts_') ||
+          k.startsWith('synergy_supabase_migrated_'))
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
   } catch {}
 }
 
