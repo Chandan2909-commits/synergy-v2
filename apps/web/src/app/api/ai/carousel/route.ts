@@ -324,7 +324,7 @@ function buildSmartFallbackSlides(
     return {
       title: shortTopic || `Slide ${idx + 1}`,
       tag: `${toneTagPrefix[tone]} • ${pad(idx + 1)}`,
-      stat: tone === 'analytical' ? `${idx + 1}x` : '',
+      stat: tone === 'analytical' ? `${idx + 1}x` : idx === 0 ? 'Playbook' : `Step ${pad(idx + 1)}`,
       headline,
       body,
       footerText: brandName || shortTopic,
@@ -464,17 +464,18 @@ CRITICAL RULES:
 3. Break multi-topic prompts logically across slides (e.g., if the prompt lists 3 themes, dedicate slides to each theme cleanly).
 4. Keep headlines punchy (4 to 9 words max) so they never overflow a card.
 5. Keep body copy scannable (concise bullet points separated by \\n or 1-2 tight sentences).
-6. Keep footerText concise (2 to 4 words, e.g. brand or topic name).
-7. Brand Kit Summary: Name="${brandName}", Voice="${brandVoice}"${restrictions ? `, Avoid="${restrictions}"` : ''}.${personaNote}
-8. Target Platforms: ${Array.isArray(platforms) ? platforms.join(', ') : 'instagram'}.
-9. Tone: ${tone}. Length: ${length}.
-10. Return ONLY valid JSON with exact structure:
+6. ALWAYS fill "stat" with a crisp 1-3 word callout, highlighted kicker, or metric (e.g., "01", "5x", "+312%", "Core Rule", or "Key Shift") because every template displays {{stat}} in a prominent visual badge or highlight block.
+7. Keep footerText concise (2 to 4 words, e.g. brand or topic name).
+8. Brand Kit Summary: Name="${brandName}", Voice="${brandVoice}"${restrictions ? `, Avoid="${restrictions}"` : ''}.${personaNote}
+9. Target Platforms: ${Array.isArray(platforms) ? platforms.join(', ') : 'instagram'}.
+10. Tone: ${tone}. Length: ${length}.
+11. Return ONLY valid JSON with exact structure:
 {
   "slides": [
     {
       "title": "2-3 word tab title",
       "tag": "2-3 word uppercase pill tag",
-      "stat": "optional short stat like +312% or 10x, or empty string",
+      "stat": "1-3 word highlight kicker, step number, or metric (e.g. 01, +312%, Core Shift)",
       "headline": "Punchy 4-9 word headline",
       "body": "Concise slide body copy",
       "footerText": "Short footer text",
@@ -496,7 +497,7 @@ CRITICAL RULES:
               .map((s: any, idx: number) => ({
                 title: String(s.title || `Slide ${idx + 1}`),
                 tag: String(s.tag || `Slide ${pad(idx + 1)}`),
-                stat: String(s.stat || ''),
+                stat: String(s.stat || (idx === 0 ? 'Guide' : pad(idx + 1))),
                 headline: String(s.headline || ''),
                 body: String(s.body || ''),
                 footerText: String(s.footerText || brandName),

@@ -78,7 +78,7 @@ export default function TemplatesPage() {
   const [customTemplates, setCustomTemplates] = useState<Record<string, InhouseTemplate>>({});
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('executiveDark');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('beigeRedCourse');
 
   // Create / Edit / Save-As Template Modal
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
@@ -92,9 +92,10 @@ export default function TemplatesPage() {
   const [showAuthorHeader, setShowAuthorHeader] = useState<boolean>(false);
   const [isAuthorPanelOpen, setIsAuthorPanelOpen] = useState(false);
   const rawHtmlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const easyMarkupTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Active Template Customization State
-  const initialTemplate = INHOUSE_TEMPLATES.executiveDark;
+  const initialTemplate = INHOUSE_TEMPLATES.beigeRedCourse || Object.values(INHOUSE_TEMPLATES)[0];
   const [templateAccentColor, setTemplateAccentColor] = useState<string>(
     initialTemplate.accentColors[0]
   );
@@ -103,6 +104,8 @@ export default function TemplatesPage() {
   );
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
   const [isRawHtmlMode, setIsRawHtmlMode] = useState<boolean>(false);
+  const [codeSubMode, setCodeSubMode] = useState<'easy' | 'raw'>('easy');
+  const [easyCodeTab, setEasyCodeTab] = useState<'markup' | 'css'>('markup');
   const [activeTab, setActiveTab] = useState<'preview' | 'compiled'>('preview');
   const [previewCompileKey, setPreviewCompileKey] = useState<number>(0);
 
@@ -264,7 +267,10 @@ export default function TemplatesPage() {
     ...customTemplates,
     ...INHOUSE_TEMPLATES,
   };
-  const currentTemplate = allTemplatesMap[selectedTemplateId] || INHOUSE_TEMPLATES.executiveDark;
+  const currentTemplate =
+    allTemplatesMap[selectedTemplateId] ||
+    INHOUSE_TEMPLATES.beigeRedCourse ||
+    Object.values(INHOUSE_TEMPLATES)[0];
   const currentSlide = templateSlides[activeSlideIdx] || templateSlides[0];
 
   // Helper: get the active placeholder HTML+CSS for a slide (never hardcoded copy!)
@@ -478,7 +484,7 @@ export default function TemplatesPage() {
     delete next[tplId];
     persistCustomTemplates(next);
     if (selectedTemplateId === tplId) {
-      handleSelectTemplate('executiveDark');
+      handleSelectTemplate('beigeRedCourse');
     }
     showToast(`Deleted custom template "${tpl.name}".`);
   };
@@ -514,8 +520,13 @@ export default function TemplatesPage() {
   // Reset Raw HTML back to Template Placeholder Structure (NEVER hardcoded copy!)
   const handleResetToPlaceholderStructure = () => {
     pushVersionSnapshot('Before Reset HTML Structure');
-    const placeholderHtml = currentTemplate.isCustom && currentTemplate.htmlTemplate
-      ? applyCanvasDimensionsToHtml(currentTemplate.htmlTemplate, canvasWidth, canvasHeight)
+    const baseTemplateHtml =
+      currentTemplate.slides[activeSlideIdx]?.customHtml ||
+      currentTemplate.slides[0]?.customHtml ||
+      currentTemplate.htmlTemplate;
+
+    const placeholderHtml = baseTemplateHtml
+      ? applyCanvasDimensionsToHtml(baseTemplateHtml, canvasWidth, canvasHeight)
       : buildPlaceholderTemplateHtml(
           currentTemplate.themeStyle,
           templateAccentColor,
@@ -925,12 +936,11 @@ export default function TemplatesPage() {
   const categories: CategoryFilter[] = [
     'All',
     'Custom',
-    'Executive & B2B',
-    'Thought Leadership',
-    'Metrics & Growth',
-    'Product Launch',
-    'Educational SOP',
-    'Quotes & Authority',
+    'Editorial & Story',
+    'Minimal & Editorial',
+    'Microblog & Bold',
+    'Personal Brand & Story',
+    'Frameworks & Growth',
   ];
 
   // Active slide's compiled HTML for Live Preview & Raw HTML editing
@@ -1020,16 +1030,16 @@ export default function TemplatesPage() {
               setTemplateModalInitial(undefined);
               setTemplateModalOpen(true);
             }}
-            className="p-4 rounded-2xl text-left border-2 border-dashed border-blue-300 bg-blue-50/40 hover:bg-blue-50/90 hover:border-blue-500 transition-all flex flex-col items-center justify-center text-center h-48 group space-y-2.5"
+            className="p-5 rounded-2xl text-left border-2 border-dashed border-blue-300 bg-blue-50/40 hover:bg-blue-50/90 hover:border-blue-500 transition-all flex flex-col items-center justify-center text-center min-h-[340px] h-full group space-y-3"
           >
-            <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
-              <Plus className="w-5 h-5" />
+            <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+              <Plus className="w-6 h-6" />
             </div>
             <div>
               <h3 className="font-heading font-extrabold text-sm text-neutral-900">
                 Create New Template
               </h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-[200px]">
+              <p className="text-xs text-slate-500 mt-1.5 max-w-[210px] leading-relaxed">
                 Build &amp; save your own HTML/CSS design with <code className="font-mono">{'{{variables}}'}</code>.
               </p>
             </div>
@@ -1037,6 +1047,34 @@ export default function TemplatesPage() {
 
           {filteredTemplates.map((tpl) => {
             const isSelected = selectedTemplateId === tpl.id;
+            const thumbSlide = tpl.slides[0];
+            const thumbW = tpl.canvasWidth || 360;
+            const thumbH = tpl.canvasHeight || 450;
+            const thumbRawHtml =
+              thumbSlide?.customHtml ||
+              tpl.htmlTemplate ||
+              buildPlaceholderTemplateHtml(
+                tpl.themeStyle,
+                tpl.accentColors[0],
+                thumbW,
+                thumbH,
+                Boolean(tpl.showAuthorHeader)
+              );
+            const thumbCompiledHtml = thumbSlide
+              ? generateTemplateSlideHtml(
+                  thumbSlide,
+                  tpl.themeStyle,
+                  isSelected ? templateAccentColor : tpl.accentColors[0],
+                  {
+                    templateHtml: thumbRawHtml,
+                    authorProfile,
+                    width: thumbW,
+                    height: thumbH,
+                    includeAuthorHeader: Boolean(tpl.showAuthorHeader),
+                  }
+                )
+              : thumbRawHtml;
+
             return (
               <div
                 key={tpl.id}
@@ -1044,18 +1082,27 @@ export default function TemplatesPage() {
                 tabIndex={0}
                 onClick={() => handleSelectTemplate(tpl.id)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSelectTemplate(tpl.id)}
-                className={`p-4 rounded-2xl text-left border transition-all relative overflow-hidden flex flex-col justify-between h-48 group cursor-pointer ${
+                className={`p-3 rounded-2xl text-left border transition-all relative overflow-hidden flex flex-col justify-between min-h-[340px] h-full group cursor-pointer ${
                   isSelected
                     ? 'border-blue-600 bg-white ring-2 ring-blue-500/30 shadow-lg scale-[1.01]'
                     : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-md'
                 }`}
               >
-                <div
-                  className="h-2 w-full rounded-full mb-3 transition-transform group-hover:scale-x-105"
-                  style={{ background: tpl.accentColors[0] }}
-                />
+                {/* Live Mini Carousel Slide Preview */}
+                <div className="mb-3 rounded-xl overflow-hidden bg-slate-100/80 border border-slate-200/70 relative group-hover:border-blue-300 transition-colors">
+                  <ScaledSlidePreview
+                    html={thumbCompiledHtml}
+                    maxHeight={200}
+                    className="!p-2 !bg-transparent !border-0 !rounded-xl"
+                  />
+                  {isSelected && (
+                    <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-md ring-2 ring-white">
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1 flex-1">
                   <div className="flex items-center justify-between gap-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
@@ -1069,50 +1116,43 @@ export default function TemplatesPage() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {tpl.isCustom && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTemplateModalMode('edit');
-                              setTemplateModalInitial(tpl);
-                              setTemplateModalOpen(true);
-                            }}
-                            className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50"
-                            title="Edit saved template HTML & CSS"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteCustomTemplate(tpl.id, e)}
-                            className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50"
-                            title="Delete custom template"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </>
-                      )}
-                      {isSelected && (
-                        <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </span>
-                      )}
-                    </div>
+                    {tpl.isCustom && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTemplateModalMode('edit');
+                            setTemplateModalInitial(tpl);
+                            setTemplateModalOpen(true);
+                          }}
+                          className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50"
+                          title="Edit saved template HTML & CSS"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteCustomTemplate(tpl.id, e)}
+                          className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50"
+                          title="Delete custom template"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
-                  <h3 className="font-heading font-extrabold text-sm text-neutral-900 line-clamp-1">
+                  <h3 className="font-heading font-extrabold text-sm text-neutral-900 line-clamp-1 pt-0.5">
                     {tpl.name}
                   </h3>
 
-                  <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                  <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug">
                     {tpl.description}
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs font-mono">
+                <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-slate-100 text-[11px] font-mono">
                   <span className="text-slate-400">
                     {tpl.slides.length} Slides • {tpl.canvasPreset || '4:5'}
                   </span>
@@ -1121,7 +1161,7 @@ export default function TemplatesPage() {
                       isSelected ? 'text-blue-600' : 'text-slate-600 group-hover:text-blue-600'
                     }`}
                   >
-                    <span>{isSelected ? 'Active Template' : 'Use Template'}</span>
+                    <span>{isSelected ? 'Active' : 'Use'}</span>
                     <ArrowRight className="w-3 h-3" />
                   </span>
                 </div>
@@ -1628,7 +1668,7 @@ export default function TemplatesPage() {
                     className="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-blue-200"
                   >
                     <Code2 className="w-3.5 h-3.5" />
-                    <span>{isRawHtmlMode ? '← Back to Visual Fields' : 'Edit Raw HTML'}</span>
+                    <span>{isRawHtmlMode ? '← Back to Visual Fields' : 'HTML & CSS Editor'}</span>
                   </button>
                 </div>
               </div>
@@ -1922,86 +1962,252 @@ export default function TemplatesPage() {
                   </div>
                 </div>
               ) : (
-                /* Raw HTML & CSS Mode with Placeholder Variables */
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                    <span>
-                      Template HTML &amp; CSS for Slide {activeSlideIdx + 1} (uses{' '}
-                      <code className="font-mono text-slate-700">{'{{variables}}'}</code>):
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handleManualRecompile}
-                        className="text-emerald-600 hover:text-emerald-800 font-bold flex items-center gap-1"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Recompile Preview</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleApplyHtmlToAllSlides}
-                        className="text-blue-600 hover:text-blue-800 font-semibold"
-                      >
-                        Apply HTML to All Slides
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleResetToPlaceholderStructure}
-                        className="text-red-500 hover:text-red-700 font-semibold"
-                      >
-                        Reset to Template Structure
-                      </button>
+                /* Easy HTML & CSS Mode + Full Raw Mode */
+                (() => {
+                  const { css: splitCss, markup: splitMarkup } = splitHtmlAndCss(activeRawPlaceholderHtml);
+                  const currentBgMatch = splitCss.match(/\.carousel-slide\s*\{[\s\S]*?(?:background-color|background)\s*:\s*([^;}\n]+)/i);
+                  const detectedBgColor =
+                    currentBgMatch?.[1]?.trim().startsWith('#')
+                      ? currentBgMatch[1].trim().slice(0, 7)
+                      : currentTemplate.themeStyle.bg.startsWith('#')
+                      ? currentTemplate.themeStyle.bg
+                      : '#ffffff';
+
+                  const handleQuickColorOverride = (prop: 'background' | 'color', hex: string) => {
+                    let nextCss = splitCss;
+                    const blockRegex = /(\.carousel-slide\s*\{)([\s\S]*?)(\})/;
+                    if (blockRegex.test(nextCss)) {
+                      nextCss = nextCss.replace(blockRegex, (_, open, body, close) => {
+                        const propRegex = new RegExp(`(${prop}(?:-color)?\\s*:\\s*)([^;\\n]+)`, 'i');
+                        const updatedBody = propRegex.test(body)
+                          ? body.replace(propRegex, `${prop}: ${hex}`)
+                          : `${body.trimEnd()} ${prop}: ${hex}; `;
+                        return `${open}${updatedBody}${close}`;
+                      });
+                    } else {
+                      nextCss = `.carousel-slide { ${prop}: ${hex}; }\n${nextCss}`;
+                    }
+                    handleUpdateField('customHtml', combineHtmlAndCss(nextCss, splitMarkup));
+                  };
+
+                  const insertTokenIntoCode = (token: string) => {
+                    if (codeSubMode === 'easy') {
+                      const el = easyMarkupTextareaRef.current;
+                      if (easyCodeTab !== 'markup') {
+                        setEasyCodeTab('markup');
+                      }
+                      if (el && typeof el.selectionStart === 'number') {
+                        const start = el.selectionStart;
+                        const end = el.selectionEnd ?? start;
+                        const nextMarkup =
+                          splitMarkup.slice(0, start) + token + splitMarkup.slice(end);
+                        handleUpdateField('customHtml', combineHtmlAndCss(splitCss, nextMarkup));
+                        requestAnimationFrame(() => {
+                          el.focus();
+                          el.setSelectionRange(start + token.length, start + token.length);
+                        });
+                      } else {
+                        handleUpdateField(
+                          'customHtml',
+                          combineHtmlAndCss(splitCss, `${splitMarkup}\n${token}`)
+                        );
+                      }
+                    } else {
+                      const el = rawHtmlTextareaRef.current;
+                      if (el && typeof el.selectionStart === 'number') {
+                        const start = el.selectionStart;
+                        const end = el.selectionEnd ?? start;
+                        const next =
+                          activeRawPlaceholderHtml.slice(0, start) +
+                          token +
+                          activeRawPlaceholderHtml.slice(end);
+                        handleUpdateField('customHtml', next);
+                        requestAnimationFrame(() => {
+                          el.focus();
+                          el.setSelectionRange(start + token.length, start + token.length);
+                        });
+                      } else {
+                        handleUpdateField('customHtml', `${activeRawPlaceholderHtml}\n${token}`);
+                      }
+                    }
+                  };
+
+                  return (
+                    <div className="space-y-3">
+                      {/* Header Toolbar: Mode Switch + Actions */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                          <button
+                            type="button"
+                            onClick={() => setCodeSubMode('easy')}
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
+                              codeSubMode === 'easy'
+                                ? 'bg-white text-neutral-900 shadow-sm'
+                                : 'text-slate-600 hover:text-neutral-900'
+                            }`}
+                          >
+                            Easy Split Editor
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCodeSubMode('raw')}
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
+                              codeSubMode === 'raw'
+                                ? 'bg-white text-neutral-900 shadow-sm'
+                                : 'text-slate-600 hover:text-neutral-900'
+                            }`}
+                          >
+                            Full Raw HTML
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                          <button
+                            type="button"
+                            onClick={handleManualRecompile}
+                            className="text-emerald-600 hover:text-emerald-800 font-bold flex items-center gap-1"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Recompile</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleApplyHtmlToAllSlides}
+                            className="text-blue-600 hover:text-blue-800 font-semibold"
+                          >
+                            Apply to All Slides
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleResetToPlaceholderStructure}
+                            className="text-red-500 hover:text-red-700 font-semibold"
+                          >
+                            Reset Design
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Quick Color Controls (No CSS Needed) */}
+                      <div className="flex flex-wrap items-center gap-4 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                        <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                          <span>Background</span>
+                          <input
+                            type="color"
+                            value={/^#[0-9a-f]{6}$/i.test(detectedBgColor) ? detectedBgColor : '#ffffff'}
+                            onChange={(e) => handleQuickColorOverride('background', e.target.value)}
+                            className="w-6 h-6 rounded border border-slate-300 cursor-pointer bg-transparent p-0"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                          <span>Text</span>
+                          <input
+                            type="color"
+                            value={currentTemplate.themeStyle.text.startsWith('#') ? currentTemplate.themeStyle.text.slice(0, 7) : '#111111'}
+                            onChange={(e) => handleQuickColorOverride('color', e.target.value)}
+                            className="w-6 h-6 rounded border border-slate-300 cursor-pointer bg-transparent p-0"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                          <span>Accent</span>
+                          <input
+                            type="color"
+                            value={/^#[0-9a-f]{6}$/i.test(templateAccentColor) ? templateAccentColor : '#2563eb'}
+                            onChange={(e) => {
+                              setTemplateAccentColor(e.target.value);
+                              if (compiledImages.length > 0) setCompiledImages([]);
+                            }}
+                            className="w-6 h-6 rounded border border-slate-300 cursor-pointer bg-transparent p-0"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Clickable Variable Chips */}
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Click a variable to insert at cursor
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {TEMPLATE_VARIABLES.map((v) => (
+                            <button
+                              key={v.token}
+                              type="button"
+                              onClick={() => insertTokenIntoCode(v.token)}
+                              className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-mono text-[10px] font-bold transition-colors"
+                              title={`Insert ${v.label}`}
+                            >
+                              {v.token}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {codeSubMode === 'easy' ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEasyCodeTab('markup')}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                                easyCodeTab === 'markup'
+                                  ? 'bg-neutral-900 text-white border-neutral-900'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              &lt;/&gt; Slide Structure HTML
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEasyCodeTab('css')}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                                easyCodeTab === 'css'
+                                  ? 'bg-neutral-900 text-white border-neutral-900'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              🎨 CSS Colors &amp; Typography
+                            </button>
+                          </div>
+
+                          {easyCodeTab === 'markup' ? (
+                            <textarea
+                              ref={easyMarkupTextareaRef}
+                              rows={12}
+                              value={splitMarkup}
+                              onChange={(e) =>
+                                handleUpdateField('customHtml', combineHtmlAndCss(splitCss, e.target.value))
+                              }
+                              className="w-full p-4 !bg-slate-900 !text-emerald-300 font-mono text-xs rounded-xl outline-none !border-slate-700 focus:!border-blue-500 leading-relaxed resize-y shadow-inner"
+                              placeholder="<div class='carousel-slide'>...{{headline}}...</div>"
+                            />
+                          ) : (
+                            <textarea
+                              rows={12}
+                              value={splitCss}
+                              onChange={(e) =>
+                                handleUpdateField('customHtml', combineHtmlAndCss(e.target.value, splitMarkup))
+                              }
+                              className="w-full p-4 !bg-slate-900 !text-sky-300 font-mono text-xs rounded-xl outline-none !border-slate-700 focus:!border-blue-500 leading-relaxed resize-y shadow-inner"
+                              placeholder=".carousel-slide { background: #ffffff; ... }"
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <textarea
+                          ref={rawHtmlTextareaRef}
+                          rows={14}
+                          value={activeRawPlaceholderHtml}
+                          onChange={(e) => handleUpdateField('customHtml', e.target.value)}
+                          className="w-full p-4 !bg-slate-900 !text-emerald-400 font-mono text-xs rounded-xl outline-none !border-slate-700 focus:!border-blue-500 leading-relaxed resize-y shadow-inner"
+                          placeholder="<style>...</style><div class='carousel-slide'>...{{headline}}...</div>"
+                        />
+                      )}
+
+                      <p className="text-[11px] text-slate-500">
+                        💡 Every template placeholder (<code className="font-mono">{'{{tag}}'}</code>, <code className="font-mono">{'{{stat}}'}</code>, <code className="font-mono">{'{{headline}}'}</code>, <code className="font-mono">{'{{body}}'}</code>, <code className="font-mono">{'{{footer_left}}'}</code>, <code className="font-mono">{'{{footer_right}}'}</code>) updates live when editing Visual Fields or running AI Writer!
+                      </p>
                     </div>
-                  </div>
-
-                  {/* Clickable Variable Chips */}
-                  <div className="flex flex-wrap gap-1">
-                    {TEMPLATE_VARIABLES.map((v) => (
-                      <button
-                        key={v.token}
-                        type="button"
-                        onClick={() => {
-                          const el = rawHtmlTextareaRef.current;
-                          if (el && typeof el.selectionStart === 'number') {
-                            const start = el.selectionStart;
-                            const end = el.selectionEnd ?? start;
-                            const next =
-                              activeRawPlaceholderHtml.slice(0, start) +
-                              v.token +
-                              activeRawPlaceholderHtml.slice(end);
-                            handleUpdateField('customHtml', next);
-                            requestAnimationFrame(() => {
-                              el.focus();
-                              el.setSelectionRange(start + v.token.length, start + v.token.length);
-                            });
-                          } else {
-                            handleUpdateField(
-                              'customHtml',
-                              `${activeRawPlaceholderHtml}\n${v.token}`
-                            );
-                          }
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-mono text-[10px] font-bold"
-                        title={`Insert ${v.label}`}
-                      >
-                        {v.token}
-                      </button>
-                    ))}
-                  </div>
-
-                  <textarea
-                    ref={rawHtmlTextareaRef}
-                    rows={15}
-                    value={activeRawPlaceholderHtml}
-                    onChange={(e) => handleUpdateField('customHtml', e.target.value)}
-                    className="w-full p-4 !bg-slate-900 !text-emerald-400 font-mono text-xs rounded-xl outline-none !border-slate-700 focus:!border-blue-500 leading-relaxed resize-y shadow-inner"
-                    placeholder="<style>...</style><div class='carousel-slide'>...{{headline}}...</div>"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    💡 Use <code className="font-mono">{'{{tag}}'}</code>, <code className="font-mono">{'{{stat}}'}</code>, <code className="font-mono">{'{{headline}}'}</code>, <code className="font-mono">{'{{body}}'}</code>, <code className="font-mono">{'{{footer_left}}'}</code>, <code className="font-mono">{'{{footer_right}}'}</code>, <code className="font-mono">{'{{avatar}}'}</code>, <code className="font-mono">{'{{name}}'}</code>, <code className="font-mono">{'{{handle}}'}</code>. Editing visual fields updates these placeholders live!
-                  </p>
-                </div>
+                  );
+                })()
               )}
 
               {/* Bottom Action Bar */}
