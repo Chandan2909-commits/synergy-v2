@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getBrandDetailsForAI } from '@/lib/server/brandContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,13 +80,19 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const {
+      businessId,
       caption = '',
       style = 'smart',
-      brandName = 'Synergy',
+      brandName: rawBrandName = 'Synergy',
       provider = 'gemini',
       model,
       apiKey,
     } = body;
+
+    // Read full Brand Identity & What We Do from Supabase before refining caption
+    const brandDetails = await getBrandDetailsForAI(businessId, { brandName: rawBrandName });
+    const brandName = brandDetails.brandName || rawBrandName;
+    const systemPromptWithBrand = `${WRITING_AGENT_SYSTEM_PROMPT}\n\n${brandDetails.promptBlock}`;
 
     const trimmedCaption = caption.trim() || 'Excited to share our latest tactical framework for autonomous AI operations!';
 
@@ -93,7 +100,7 @@ export async function POST(req: Request) {
     const geminiKey = (apiKey && provider === 'gemini' ? apiKey : process.env.GEMINI_API_KEY || '').trim();
     if (geminiKey) {
       try {
-        const geminiModel = model || 'gemini-1.5-flash';
+        const geminiModel = model || 'gemini-2.0-flash';
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
 
         const prompt = `Style guideline: ${style}. Brand Name: ${brandName}.\n\nRefine this draft Instagram caption:\n"""\n${trimmedCaption}\n"""`;
@@ -103,7 +110,7 @@ export async function POST(req: Request) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             system_instruction: {
-              parts: [{ text: WRITING_AGENT_SYSTEM_PROMPT }],
+              parts: [{ text: systemPromptWithBrand }],
             },
             contents: [
               {
@@ -149,7 +156,7 @@ export async function POST(req: Request) {
           body: JSON.stringify({
             model: openAiModel,
             messages: [
-              { role: 'system', content: WRITING_AGENT_SYSTEM_PROMPT },
+              { role: 'system', content: systemPromptWithBrand },
               {
                 role: 'user',
                 content: `Style: ${style}. Brand: ${brandName}.\nRefine this caption:\n${trimmedCaption}`,

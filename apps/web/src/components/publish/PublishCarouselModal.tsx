@@ -206,6 +206,7 @@ export function PublishCarouselModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          businessId,
           caption,
           style: 'smart',
           brandName: businessName,

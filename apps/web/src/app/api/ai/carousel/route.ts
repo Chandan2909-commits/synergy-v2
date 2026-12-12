@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getBrandDetailsForAI } from '@/lib/server/brandContext';
 import {
   applyCanvasDimensionsToCss,
   generateCssStyleVariations,
@@ -422,6 +423,7 @@ export async function POST(req: Request) {
     const payload = await req.json();
     const {
       mode = 'generate_carousel',
+      businessId,
       prompt = '',
       slideCount = 3,
       platforms = ['instagram', 'linkedin'],
@@ -440,9 +442,11 @@ export async function POST(req: Request) {
       aiConfig = {},
     } = payload;
 
-    const brandName = brandKit?.brandName || 'CrossTech';
-    const brandVoice = Array.isArray(brandKit?.brandVoice) ? brandKit.brandVoice.join(', ') : 'Clear, authoritative';
-    const restrictions = Array.isArray(brandKit?.contentRestrictions) ? brandKit.contentRestrictions.join('; ') : '';
+    // Always read saved Brand Identity & What We Do from Supabase before generating anything
+    const brandDetails = await getBrandDetailsForAI(businessId, brandKit);
+    const brandName = brandDetails.brandName;
+    const brandVoice = brandDetails.brandVoice.join(', ');
+    const restrictions = brandDetails.contentRestrictions.join('; ');
     const personaNote = aiConfig?.systemInstructions ? `\nWriting Agent Voice Instructions: ${aiConfig.systemInstructions}` : '';
 
     // ------------------------------------------------------------------------
@@ -450,17 +454,21 @@ export async function POST(req: Request) {
     // ------------------------------------------------------------------------
     if (mode === 'generate_carousel') {
       const systemPrompt = `You are an elite B2B & creator carousel strategist and copywriter.
-Your task is to convert the user's Content Objective into a structured multi-slide carousel.
+Your task is to convert the user's Content Objective into a structured multi-slide carousel tailored strictly to this brand.
+
+${brandDetails.promptBlock}
+
 CRITICAL RULES:
-1. Read and deeply synthesize the user's Content Objective. Do NOT paste the raw prompt verbatim into a headline.
-2. Break multi-topic prompts logically across slides (e.g., if the prompt lists 3 themes, dedicate slides to each theme cleanly).
-3. Keep headlines punchy (4 to 9 words max) so they never overflow a card.
-4. Keep body copy scannable (concise bullet points separated by \\n or 1-2 tight sentences).
-5. Keep footerText concise (2 to 4 words, e.g. brand or topic name).
-6. Brand Kit: Name="${brandName}", Voice="${brandVoice}"${restrictions ? `, Avoid="${restrictions}"` : ''}.${personaNote}
-7. Target Platforms: ${Array.isArray(platforms) ? platforms.join(', ') : 'instagram'}.
-8. Tone: ${tone}. Length: ${length}.
-9. Return ONLY valid JSON with exact structure:
+1. Read and obey the BRAND CONTEXT above before writing anything — align examples, value propositions, offerings, audience tone, and vocabulary with what the company actually does.
+2. Read and deeply synthesize the user's Content Objective. Do NOT paste the raw prompt verbatim into a headline.
+3. Break multi-topic prompts logically across slides (e.g., if the prompt lists 3 themes, dedicate slides to each theme cleanly).
+4. Keep headlines punchy (4 to 9 words max) so they never overflow a card.
+5. Keep body copy scannable (concise bullet points separated by \\n or 1-2 tight sentences).
+6. Keep footerText concise (2 to 4 words, e.g. brand or topic name).
+7. Brand Kit Summary: Name="${brandName}", Voice="${brandVoice}"${restrictions ? `, Avoid="${restrictions}"` : ''}.${personaNote}
+8. Target Platforms: ${Array.isArray(platforms) ? platforms.join(', ') : 'instagram'}.
+9. Tone: ${tone}. Length: ${length}.
+10. Return ONLY valid JSON with exact structure:
 {
   "slides": [
     {
@@ -540,8 +548,12 @@ CRITICAL RULES:
       // A. Rewrite text fields if requested
       if (effectiveAction === 'text_only' || effectiveAction === 'both') {
         const textSystemPrompt = `You rewrite a single social carousel slide into structured JSON fields.
+
+${brandDetails.promptBlock}
+
 CRITICAL RULES:
-1. Respect Tone="${tone}" (harsh_truth = blunt, contrarian, zero-fluff; motivational = inspiring, energetic; business = executive, sharp; analytical = data/systems-focused).
+1. Read the BRAND CONTEXT above first and align every claim, offer, and example with this business.
+2. Respect Tone="${tone}" (harsh_truth = blunt, contrarian, zero-fluff; motivational = inspiring, energetic; business = executive, sharp; analytical = data/systems-focused).
 2. Respect Length="${length}" (shorter = ultra-punchy <= 15 words body; standard = 20-35 words; longer = 40-60 words with clear bullets).
 3. Never echo the raw objective verbatim. Craft a clean 4-9 word headline.
 4. Return ONLY valid JSON:

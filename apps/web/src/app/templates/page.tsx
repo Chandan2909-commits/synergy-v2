@@ -614,6 +614,7 @@ export default function TemplatesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'generate_carousel',
+          businessId: bizId,
           prompt: trimmed,
           slideCount: templateSlides.length || 3,
           platforms: selectedPlatforms,
@@ -706,6 +707,7 @@ export default function TemplatesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode: 'rewrite_slide',
+          businessId: bizId,
           prompt: trimmed,
           slideIndex: activeSlideIdx,
           totalSlides: templateSlides.length,

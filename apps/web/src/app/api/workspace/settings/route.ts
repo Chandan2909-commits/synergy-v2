@@ -40,6 +40,21 @@ export async function GET(req: Request) {
       orderBy: { createdAt: 'asc' },
     });
 
+    let brandIdentity = '';
+    let whatWeDo = '';
+    try {
+      const extRows = await prisma.$queryRawUnsafe<
+        Array<{ brandIdentity?: string; whatWeDo?: string }>
+      >(
+        `SELECT "brandIdentity", "whatWeDo" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
+        business.id
+      );
+      if (extRows?.[0]) {
+        brandIdentity = extRows[0].brandIdentity || '';
+        whatWeDo = extRows[0].whatWeDo || '';
+      }
+    } catch {}
+
     return NextResponse.json({
       success: true,
       businessId: business.id,
@@ -47,6 +62,8 @@ export async function GET(req: Request) {
       brandKit: {
         brandName: bk.brandName || business.name,
         tagline: bk.tagline || '',
+        brandIdentity,
+        whatWeDo,
         websiteUrl: bk.websiteUrl || '',
         iconUrl: bk.iconUrl || '',
         logoUrl: bk.logoUrl || '',

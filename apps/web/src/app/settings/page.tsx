@@ -57,6 +57,8 @@ export default function SettingsPage() {
   const [brandKit, setBrandKit] = useState({
     brandName: business?.name || 'CrossTech',
     tagline: '',
+    brandIdentity: '',
+    whatWeDo: '',
     websiteUrl: '',
     iconUrl: '',
     logoUrl: '',
@@ -467,6 +469,45 @@ export default function SettingsPage() {
                     onChange={(e) => setBrandKit({ ...brandKit, tagline: e.target.value })}
                     className="settings-textarea"
                   />
+                </div>
+
+                {/* Long-Form Brand Identity & What We Do */}
+                <div className="space-y-4 pt-2 border-t border-slate-100">
+                  <div className="p-3 rounded-lg bg-blue-50/80 border border-blue-200 text-xs text-blue-900">
+                    <strong>AI Context Guarantee:</strong> Every Carousel Writer, Caption Refiner, and the 5x/Day Autopilot Engine reads your Brand Identity &amp; What We Do directly from Supabase <strong>before generating any post</strong>.
+                  </div>
+
+                  <div>
+                    <label className="settings-label flex items-center justify-between">
+                      <span>Long-Form Brand Identity &amp; Company Story</span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {brandKit.brandIdentity.length.toLocaleString()} chars
+                      </span>
+                    </label>
+                    <textarea
+                      rows={8}
+                      placeholder="Paste your complete brand story, core beliefs, positioning, founder manifesto, tone rules, proof points, and ICP details. No length limit — paste as much context as needed..."
+                      value={brandKit.brandIdentity}
+                      onChange={(e) => setBrandKit({ ...brandKit, brandIdentity: e.target.value })}
+                      className="settings-textarea leading-relaxed min-h-[180px]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="settings-label flex items-center justify-between">
+                      <span>What We Do (Products, Services &amp; Core Offerings)</span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {brandKit.whatWeDo.length.toLocaleString()} chars
+                      </span>
+                    </label>
+                    <textarea
+                      rows={6}
+                      placeholder="Describe everything your company builds or delivers, key features, customer outcomes, pricing/offers, and calls-to-action..."
+                      value={brandKit.whatWeDo}
+                      onChange={(e) => setBrandKit({ ...brandKit, whatWeDo: e.target.value })}
+                      className="settings-textarea leading-relaxed min-h-[150px]"
+                    />
+                  </div>
                 </div>
 
                 {/* Hex Colors Row */}

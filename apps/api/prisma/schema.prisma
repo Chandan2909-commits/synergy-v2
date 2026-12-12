@@ -112,6 +112,8 @@ model BrandKit {
   businessId          String   @unique
   brandName           String
   tagline             String?
+  brandIdentity       String   @default("")
+  whatWeDo            String   @default("")
   websiteUrl          String?
   logoUrl             String?
   iconUrl             String?

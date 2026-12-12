@@ -213,6 +213,7 @@ export async function generateAutopilotCarouselCopy(params: {
   brandName: string;
   industry: string;
   brandVoice: string[];
+  brandContextPrompt?: string;
   geminiApiKey?: string;
   openaiApiKey?: string;
 }): Promise<{
@@ -222,8 +223,10 @@ export async function generateAutopilotCarouselCopy(params: {
 }> {
   const prompt = `You are a B2B social media strategist writing a 4-slide Instagram carousel for "${params.brandName}" (${params.industry}).
 Brand voice: ${params.brandVoice.join(', ') || 'Direct, insightful, executive'}.
+${params.brandContextPrompt ? `\n${params.brandContextPrompt}\n` : ''}
 Topic focus: ${params.topic}
 
+IMPORTANT: Ground every slide and CTA in the Brand Identity & What We Do context above.
 Return STRICT JSON only (no markdown fences) matching this exact shape:
 {
   "title": "Short internal campaign title",

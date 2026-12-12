@@ -7,6 +7,7 @@ import {
 } from '@/lib/server/workspaceDb';
 import { publishCarouselDirect, PublishPlatform } from '@/lib/server/socialPublisher';
 import { upsertScheduledPostInSupabase } from '@/lib/server/scheduleDb';
+import { getBrandDetailsForAI } from '@/lib/server/brandContext';
 import {
   generateAutopilotCarouselCopy,
   renderCarouselSlidesServerSide,
@@ -162,11 +163,13 @@ async function handleAutopilotTick(options: { forceWorkflowId?: string } = {}) {
       const chosenTopic =
         topics[topicIndex] || `${biz?.name || 'Synergy'} Growth Insights`;
 
+      const brandDetails = await getBrandDetailsForAI(wf.businessId);
       const copy = await generateAutopilotCarouselCopy({
         topic: chosenTopic,
-        brandName: bk?.brandName || biz?.name || 'CrossTech',
+        brandName: brandDetails.brandName,
         industry: biz?.industry || 'Technology & AI',
-        brandVoice: safeJsonParse<string[]>(bk?.brandVoiceJson, ['Authoritative', 'Clear']),
+        brandVoice: brandDetails.brandVoice,
+        brandContextPrompt: brandDetails.promptBlock,
         geminiApiKey: geminiKey,
         openaiApiKey: openaiKey,
       });

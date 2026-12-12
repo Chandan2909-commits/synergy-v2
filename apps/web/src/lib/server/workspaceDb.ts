@@ -145,6 +145,8 @@ export async function resolveBusinessRecord(businessId?: string | null) {
 export interface BrandKitPayload {
   brandName?: string;
   tagline?: string;
+  brandIdentity?: string;
+  whatWeDo?: string;
   websiteUrl?: string;
   iconUrl?: string;
   logoUrl?: string;
@@ -206,10 +208,34 @@ export async function upsertBrandKitData(
     data.aiPersonasJson = JSON.stringify(sanitized);
   }
 
-  return prisma.brandKit.update({
+  const updated = await prisma.brandKit.update({
     where: { businessId: biz.id },
     data,
   });
+
+  if (
+    payload.brandKit &&
+    (payload.brandKit.brandIdentity !== undefined || payload.brandKit.whatWeDo !== undefined)
+  ) {
+    try {
+      if (payload.brandKit.brandIdentity !== undefined) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE "BrandKit" SET "brandIdentity" = $1 WHERE "businessId" = $2`,
+          String(payload.brandKit.brandIdentity),
+          biz.id
+        );
+      }
+      if (payload.brandKit.whatWeDo !== undefined) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE "BrandKit" SET "whatWeDo" = $1 WHERE "businessId" = $2`,
+          String(payload.brandKit.whatWeDo),
+          biz.id
+        );
+      }
+    } catch {}
+  }
+
+  return updated;
 }
 
 export async function upsertSocialCredsForBusiness(
