@@ -40,6 +40,7 @@ import {
   RewriteSlideAiModal,
   RewriteActionMode,
   RewriteLengthPreset,
+  RewriteScope,
   RewriteTonePreset,
 } from '@/components/templates/RewriteSlideAiModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -664,6 +665,7 @@ export function CarouselStudio({
     apiKey?: string;
     systemInstructions?: string;
     prompt: string;
+    scope: RewriteScope;
     action: RewriteActionMode;
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
@@ -672,9 +674,11 @@ export function CarouselStudio({
     const effectiveAction: RewriteActionMode = params.action;
 
     pushVersionSnapshot(
-      effectiveAction === 'restyle_only'
-        ? `Before Restyle (Slide ${activeSlideIdx + 1})`
-        : `Before AI Rewrite (Slide ${activeSlideIdx + 1})`
+      params.scope === 'entire_carousel'
+        ? 'Before AI Entire Carousel Generation'
+        : effectiveAction === 'restyle_only'
+          ? `Before Restyle (Slide ${activeSlideIdx + 1})`
+          : `Before AI Rewrite (Slide ${activeSlideIdx + 1})`
     );
 
     setIsGeneratingAi(true);
@@ -683,6 +687,69 @@ export function CarouselStudio({
 
     try {
       const { brandKit, aiConfig: baseAiConfig } = readLocalAiPayload();
+      const mergedAiConfig = {
+        ...baseAiConfig,
+        provider: params.provider,
+        model: params.model,
+        apiKey: params.apiKey || globalAiKeys[params.provider] || baseAiConfig?.apiKey || '',
+        systemInstructions: params.systemInstructions || '',
+        globalKeys: { ...(baseAiConfig?.globalKeys || {}), ...globalAiKeys },
+      };
+
+      if (params.scope === 'entire_carousel') {
+        const res = await fetch('/api/ai/carousel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'generate_carousel',
+            businessId: bizId,
+            prompt: trimmed,
+            slideCount: templateSlides.length || 3,
+            platforms: defaultPlatforms || ['instagram', 'linkedin'],
+            brandKit,
+            tone: params.tone,
+            length: params.length,
+            aiConfig: mergedAiConfig,
+          }),
+        });
+
+        const data = await res.json();
+        if (data.success && Array.isArray(data.slides) && data.slides.length > 0) {
+          const mergedSlides: InhouseTemplateSlide[] = data.slides.map(
+            (gen: any, idx: number) => {
+              const existing = templateSlides[idx];
+              const preservedHtml =
+                existing?.customHtml ||
+                templateSlides[0]?.customHtml ||
+                currentTemplate.htmlTemplate ||
+                undefined;
+              return {
+                id: existing?.id || `slide-${Date.now()}-${idx}`,
+                title: gen.title || `Slide ${idx + 1}`,
+                tag: gen.tag ?? '',
+                stat: gen.stat ?? '',
+                headline: gen.headline ?? '',
+                body: gen.body ?? '',
+                footerText: gen.footerText ?? '',
+                footerBadge: gen.footerBadge ?? `0${idx + 1} / 0${data.slides.length}`,
+                customHtml: preservedHtml,
+              };
+            }
+          );
+
+          setTemplateSlides(mergedSlides);
+          setActiveSlideIdx(0);
+          setCompiledImages([]);
+          setIsRewriteModalOpen(false);
+          showToast(
+            `✨ Generated all ${mergedSlides.length} slides via ${data.provider || params.model}!`,
+            4500
+          );
+          return;
+        }
+        throw new Error(data.error || 'Full carousel generation failed');
+      }
+
       const activeRawHtml = applyCanvasDimensionsToHtml(
         getPlaceholderCodeForSlide(currentSlide),
         canvasWidth,
@@ -707,16 +774,9 @@ export function CarouselStudio({
           currentHtml: activeRawHtml,
           canvasWidth,
           canvasHeight,
-          platforms: ['instagram', 'linkedin'],
+          platforms: defaultPlatforms || ['instagram', 'linkedin'],
           brandKit,
-          aiConfig: {
-            ...baseAiConfig,
-            provider: params.provider,
-            model: params.model,
-            apiKey: params.apiKey || globalAiKeys[params.provider] || baseAiConfig?.apiKey || '',
-            systemInstructions: params.systemInstructions || '',
-            globalKeys: { ...(baseAiConfig?.globalKeys || {}), ...globalAiKeys },
-          },
+          aiConfig: mergedAiConfig,
         }),
       });
 
@@ -2208,6 +2268,8 @@ export function CarouselStudio({
         isOpen={isRewriteModalOpen}
         onClose={() => setIsRewriteModalOpen(false)}
         slideNumber={activeSlideIdx + 1}
+        totalSlides={templateSlides.length}
+        showScopeSelector
         currentSlideHeadline={currentSlide?.headline || ''}
         globalAiKeys={globalAiKeys}
         configuredEnvProviders={configuredEnvProviders}

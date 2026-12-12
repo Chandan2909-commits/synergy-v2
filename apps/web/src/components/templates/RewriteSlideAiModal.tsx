@@ -17,6 +17,7 @@ import {
 export type RewriteActionMode = 'text_only' | 'restyle_only' | 'both';
 export type RewriteTonePreset = 'business' | 'harsh_truth' | 'motivational' | 'analytical';
 export type RewriteLengthPreset = 'shorter' | 'standard' | 'longer';
+export type RewriteScope = 'single_slide' | 'entire_carousel';
 
 export interface ConfiguredAiModelOption {
   id: string;
@@ -43,6 +44,8 @@ interface RewriteSlideAiModalProps {
   isOpen: boolean;
   onClose: () => void;
   slideNumber: number;
+  totalSlides?: number;
+  showScopeSelector?: boolean;
   currentSlideHeadline: string;
   modalTitle?: string;
   contextPreviewLabel?: string;
@@ -58,6 +61,7 @@ interface RewriteSlideAiModalProps {
     apiKey?: string;
     systemInstructions?: string;
     prompt: string;
+    scope: RewriteScope;
     action: RewriteActionMode;
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
@@ -122,6 +126,8 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   isOpen,
   onClose,
   slideNumber,
+  totalSlides = 1,
+  showScopeSelector = false,
   currentSlideHeadline,
   modalTitle,
   contextPreviewLabel,
@@ -135,6 +141,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
 }) => {
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [prompt, setPrompt] = useState<string>('');
+  const [scope, setScope] = useState<RewriteScope>('single_slide');
   const [action, setAction] = useState<RewriteActionMode>('text_only');
   const [tone, setTone] = useState<RewriteTonePreset>('business');
   const [length, setLength] = useState<RewriteLengthPreset>('standard');
@@ -206,6 +213,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
     if (isOpen) {
       setSelectedModelId('');
       setPrompt('');
+      setScope('single_slide');
       setAction('text_only');
     }
   }, [isOpen, slideNumber]);
@@ -229,7 +237,8 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
       apiKey: selectedModel.apiKey,
       systemInstructions: selectedModel.systemInstructions,
       prompt: prompt.trim(),
-      action,
+      scope: showScopeSelector ? scope : 'single_slide',
+      action: scope === 'entire_carousel' ? 'text_only' : action,
       tone,
       length,
     });
@@ -389,9 +398,43 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                 />
               </div>
 
+              {showScopeSelector && totalSlides > 1 && (
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-bold uppercase text-slate-500">
+                    Generation Target
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={() => setScope('single_slide')}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
+                        scope === 'single_slide'
+                          ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Current Slide Only (Slide {slideNumber})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={() => setScope('entire_carousel')}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
+                        scope === 'entire_carousel'
+                          ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Entire Carousel ({totalSlides} Slides)
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Action Mode + Tone + Length */}
-              <div className={`grid grid-cols-1 ${hideModeSelector ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2.5`}>
-                {!hideModeSelector && (
+              <div className={`grid grid-cols-1 ${hideModeSelector || scope === 'entire_carousel' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2.5`}>
+                {!hideModeSelector && scope !== 'entire_carousel' && (
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                       Mode

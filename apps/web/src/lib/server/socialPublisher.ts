@@ -24,18 +24,37 @@ function getSupabaseConfig() {
   return { url, key };
 }
 
+async function fetchWithRetry(
+  input: string,
+  init?: RequestInit,
+  retries = 3
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      return await fetch(input, init);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, attempt * 800));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function ensurePublicStorageBucket(): Promise<void> {
   const { url, key } = getSupabaseConfig();
   if (!url || !key) {
     throw new Error('Supabase Storage URL or Service Role Key is not configured.');
   }
 
-  const listRes = await fetch(`${url}/storage/v1/bucket/${BUCKET_NAME}`, {
+  const listRes = await fetchWithRetry(`${url}/storage/v1/bucket/${BUCKET_NAME}`, {
     headers: { apikey: key, Authorization: `Bearer ${key}` },
   });
   if (listRes.ok) return;
 
-  const createRes = await fetch(`${url}/storage/v1/bucket`, {
+  const createRes = await fetchWithRetry(`${url}/storage/v1/bucket`, {
     method: 'POST',
     headers: {
       apikey: key,
@@ -85,7 +104,7 @@ export async function uploadSlidesToSupabaseStorage(
     const buffer = Buffer.from(base64Data, 'base64');
     const objectPath = `${businessId}/${postId}/slide-${i + 1}.${ext}`;
 
-    const uploadRes = await fetch(`${url}/storage/v1/object/${BUCKET_NAME}/${objectPath}`, {
+    const uploadRes = await fetchWithRetry(`${url}/storage/v1/object/${BUCKET_NAME}/${objectPath}`, {
       method: 'POST',
       headers: {
         apikey: key,
