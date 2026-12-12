@@ -711,6 +711,81 @@ Generate 3 distinct, high-contrast CSS variations.`;
       });
     }
 
+    // ------------------------------------------------------------------------
+    // MODE 3: GENERATE THREADS / X TEXT POST (Brand Brief Token Saver)
+    // ------------------------------------------------------------------------
+    if (mode === 'generate_text_post') {
+      const targetChannel = String(payload.platformTarget || 'both').toLowerCase();
+      const maxChars = targetChannel === 'threads' ? 480 : 275;
+      const channelLabel =
+        targetChannel === 'x'
+          ? 'X (Twitter) single post strictly <= 275 characters'
+          : targetChannel === 'threads'
+            ? 'Meta Threads conversational post <= 480 characters'
+            : 'Cross-platform Threads & X post strictly <= 275 characters so it fits X cleanly';
+
+      const sysPrompt = `You write high-engagement short-form posts for ${channelLabel}.
+
+${brandBrief.compactBlock}
+
+CRITICAL RULES:
+1. Ground the message in the condensed Brand Brief above.
+2. Tone="${tone}" (business = executive sharp; harsh_truth = blunt contrarian; motivational = high conviction; analytical = crisp logic/numbers).
+3. Length="${length}" while strictly staying within ${maxChars} characters total!
+4. Never wrap in quotes or add meta commentary.${personaNote}
+5. Return ONLY valid JSON: { "text": "Your final post copy" }`;
+
+      const usrPrompt = `User Prompt: "${prompt || instruction}"
+${payload.currentText ? `Current Draft:\n"""\n${String(payload.currentText).slice(0, 500)}\n"""` : ''}
+Generate the final ${channelLabel}.`;
+
+      const llmTextRes = await callConfiguredLLM(sysPrompt, usrPrompt, aiConfig, {
+        jsonMode: true,
+        maxTokens: 600,
+      });
+
+      let finalText = '';
+      let providerUsed = 'Synergy Structured Engine';
+      let source: 'llm' | 'smart-fallback' = 'smart-fallback';
+
+      if (llmTextRes) {
+        try {
+          const parsed = extractJsonObject(llmTextRes.text);
+          if (typeof parsed?.text === 'string' && parsed.text.trim()) {
+            finalText = parsed.text.trim();
+            providerUsed = llmTextRes.providerLabel;
+            source = 'llm';
+          }
+        } catch {
+          if (llmTextRes.text.trim()) {
+            finalText = llmTextRes.text.trim().replace(/^"|"$/g, '');
+            providerUsed = llmTextRes.providerLabel;
+            source = 'llm';
+          }
+        }
+      }
+
+      if (!finalText) {
+        const fallbackTopic = String(prompt || instruction || brandName).trim();
+        finalText =
+          tone === 'harsh_truth'
+            ? `Most teams overcomplicate ${fallbackTopic}.\n\n${brandName} focuses on execution systems that actually compound.\n\nKeep it simple. Ship every day.`
+            : `${brandName} perspective on ${fallbackTopic}:\n\nClarity beats complexity. Focus on the repeatable workflow that moves the needle today.`;
+      }
+
+      if (targetChannel !== 'threads' && finalText.length > 280) {
+        finalText = `${finalText.slice(0, 277).trimEnd()}...`;
+      }
+
+      return NextResponse.json({
+        success: true,
+        text: finalText,
+        source,
+        provider: providerUsed,
+        brandSummaryStats,
+      });
+    }
+
     return NextResponse.json({ success: false, error: 'Invalid mode' }, { status: 400 });
   } catch (err: any) {
     return NextResponse.json(

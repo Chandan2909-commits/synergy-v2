@@ -38,6 +38,7 @@ interface PublishCarouselModalProps {
   initialCaption: string;
   compiledImages: string[];
   totalSlidesCount: number;
+  defaultPlatforms?: PublishPlatform[];
   onCompileRequired: () => Promise<string[] | undefined | void>;
   onPublishedSuccess?: (postRecord: any) => void;
 }
@@ -110,12 +111,15 @@ export function PublishCarouselModal({
   initialCaption,
   compiledImages,
   totalSlidesCount,
+  defaultPlatforms,
   onCompileRequired,
   onPublishedSuccess,
 }: PublishCarouselModalProps) {
   const [profiles, setProfiles] = useState<SocialProfileInfo[]>([]);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<PublishPlatform[]>(['instagram']);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<PublishPlatform[]>(
+    defaultPlatforms && defaultPlatforms.length > 0 ? defaultPlatforms : ['instagram']
+  );
 
   const [caption, setCaption] = useState(initialCaption);
   const [previousCaption, setPreviousCaption] = useState<string | null>(null);
@@ -170,7 +174,10 @@ export function PublishCarouselModal({
         const connectedDefaults = loaded
           .filter((p) => p.isConnected)
           .map((p) => p.platform);
-        if (connectedDefaults.length > 0) {
+        if (defaultPlatforms && defaultPlatforms.length > 0) {
+          const matchingConnected = defaultPlatforms.filter((p) => connectedDefaults.includes(p));
+          setSelectedPlatforms(matchingConnected.length > 0 ? matchingConnected : defaultPlatforms);
+        } else if (connectedDefaults.length > 0) {
           setSelectedPlatforms(
             connectedDefaults.includes('instagram') ? ['instagram'] : [connectedDefaults[0]]
           );

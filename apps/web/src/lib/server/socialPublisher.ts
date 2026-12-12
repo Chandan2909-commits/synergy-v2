@@ -118,6 +118,51 @@ export async function uploadSlidesToSupabaseStorage(
   return publicUrls;
 }
 
+/**
+ * Deletes temporary uploaded media objects from Supabase Storage (`carousel-media`)
+ * and removes their MediaAsset / CarouselSlide metadata rows once publishing finishes.
+ */
+export async function deleteUploadedMediaForPost(
+  businessId: string,
+  postId: string,
+  publicUrls: string[]
+): Promise<void> {
+  const { url, key } = getSupabaseConfig();
+  if (url && key && Array.isArray(publicUrls) && publicUrls.length > 0) {
+    const marker = `/storage/v1/object/public/${BUCKET_NAME}/`;
+    const prefixes: string[] = [];
+    for (const u of publicUrls) {
+      const idx = u.indexOf(marker);
+      if (idx !== -1) {
+        prefixes.push(decodeURIComponent(u.slice(idx + marker.length)));
+      }
+    }
+
+    if (prefixes.length > 0) {
+      await fetch(`${url}/storage/v1/object/${BUCKET_NAME}`, {
+        method: 'DELETE',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prefixes }),
+      }).catch(() => {});
+    }
+  }
+
+  await prisma.mediaAsset
+    .deleteMany({
+      where: { businessId, contentId: postId },
+    })
+    .catch(() => {});
+  await prisma.carouselSlide
+    .deleteMany({
+      where: { contentId: postId },
+    })
+    .catch(() => {});
+}
+
 async function safeJson(res: Response) {
   const text = await res.text();
   try {
@@ -724,10 +769,12 @@ export async function publishCarouselDirect(params: {
   platforms: PublishPlatform[];
   platformFormats?: Partial<Record<PublishPlatform, 'carousel' | 'text_only' | 'both'>>;
   slotIndex?: number;
+  dropMediaAfterPublish?: boolean;
 }): Promise<{
   publicSlideUrls: string[];
   results: PlatformPublishResult[];
   overallStatus: 'published' | 'failed';
+  mediaDroppedFromSupabase?: boolean;
 }> {
   const business = await resolveBusinessRecord(params.businessId);
   const storedCreds = await getSocialCredsForBusiness(business.id);
@@ -830,7 +877,15 @@ export async function publishCarouselDirect(params: {
     },
   });
 
-  return { publicSlideUrls, results, overallStatus };
+  let mediaDroppedFromSupabase = false;
+  let finalUrls = publicSlideUrls;
+  if (params.dropMediaAfterPublish && publicSlideUrls.length > 0) {
+    await deleteUploadedMediaForPost(business.id, params.postId, publicSlideUrls);
+    finalUrls = [];
+    mediaDroppedFromSupabase = true;
+  }
+
+  return { publicSlideUrls: finalUrls, results, overallStatus, mediaDroppedFromSupabase };
 }
 
 export async function deleteExternalPlatformPost(params: {

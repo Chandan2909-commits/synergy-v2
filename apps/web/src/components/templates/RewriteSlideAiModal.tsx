@@ -44,6 +44,10 @@ interface RewriteSlideAiModalProps {
   onClose: () => void;
   slideNumber: number;
   currentSlideHeadline: string;
+  modalTitle?: string;
+  contextPreviewLabel?: string;
+  hideModeSelector?: boolean;
+  promptPlaceholder?: string;
   globalAiKeys: Record<string, string>;
   configuredEnvProviders: Record<string, boolean>;
   personas: PersonaLite[];
@@ -106,6 +110,10 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   onClose,
   slideNumber,
   currentSlideHeadline,
+  modalTitle,
+  contextPreviewLabel,
+  hideModeSelector = false,
+  promptPlaceholder,
   globalAiKeys,
   configuredEnvProviders,
   personas,
@@ -224,7 +232,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
             </div>
             <div>
               <h2 className="font-heading font-extrabold text-base text-neutral-900">
-                Rewrite Slide {slideNumber} with AI
+                {modalTitle || `Rewrite Slide ${slideNumber} with AI`}
               </h2>
               <p className="text-[11px] text-slate-500">
                 Pick a configured AI model, write your prompt — Brand Settings are condensed automatically to save tokens.
@@ -343,10 +351,14 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
-                <span className="font-bold text-slate-700">Current Headline:</span>{' '}
-                {currentSlideHeadline || 'Untitled Slide'}
-              </div>
+              {currentSlideHeadline && (
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                  <span className="font-bold text-slate-700">
+                    {contextPreviewLabel || 'Current Headline:'}
+                  </span>{' '}
+                  {currentSlideHeadline}
+                </div>
+              )}
 
               <div>
                 <textarea
@@ -355,28 +367,33 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                   value={prompt}
                   disabled={isGenerating}
                   onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Describe what you want generated or rewritten for this slide (e.g., 'Turn this into a contrarian B2B hook about why manual ops kills SaaS margins, tailored to our services')..."
+                  placeholder={
+                    promptPlaceholder ||
+                    "Describe what you want generated or rewritten for this slide (e.g., 'Turn this into a contrarian B2B hook about why manual ops kills SaaS margins, tailored to our services')..."
+                  }
                   className="w-full p-3.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-neutral-900 focus:border-purple-600 focus:ring-2 focus:ring-purple-500/20 outline-none resize-y leading-relaxed"
                 />
               </div>
 
               {/* Action Mode + Tone + Length */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                    Mode
-                  </label>
-                  <select
-                    value={action}
-                    disabled={isGenerating}
-                    onChange={(e) => setAction(e.target.value as RewriteActionMode)}
-                    className="w-full h-8 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-neutral-800 outline-none focus:border-purple-600"
-                  >
-                    <option value="text_only">Rewrite Copy Only</option>
-                    <option value="restyle_only">Restyle CSS Only</option>
-                    <option value="both">Both (Copy + CSS)</option>
-                  </select>
-                </div>
+              <div className={`grid grid-cols-1 ${hideModeSelector ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2.5`}>
+                {!hideModeSelector && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Mode
+                    </label>
+                    <select
+                      value={action}
+                      disabled={isGenerating}
+                      onChange={(e) => setAction(e.target.value as RewriteActionMode)}
+                      className="w-full h-8 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-neutral-800 outline-none focus:border-purple-600"
+                    >
+                      <option value="text_only">Rewrite Copy Only</option>
+                      <option value="restyle_only">Restyle CSS Only</option>
+                      <option value="both">Both (Copy + CSS)</option>
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">

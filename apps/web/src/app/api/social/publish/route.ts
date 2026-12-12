@@ -23,18 +23,21 @@ export async function POST(req: Request) {
       title,
       slides = [],
       caption = '',
+      textPost,
       platforms = ['instagram'],
+      platformFormats,
+      dropMediaAfterPublish = false,
       scheduledFor,
     } = body;
 
-    if (!Array.isArray(slides) || slides.length === 0) {
+    const cleanSlides = Array.isArray(slides) ? slides.filter(Boolean) : [];
+    const targetPlatforms = (Array.isArray(platforms) ? platforms : ['instagram']).filter(Boolean) as PublishPlatform[];
+    if (cleanSlides.length === 0 && !String(caption || textPost || '').trim()) {
       return NextResponse.json(
-        { success: false, error: 'At least one compiled slide image is required.' },
+        { success: false, error: 'Provide either post copy or at least one image slide.' },
         { status: 400 }
       );
     }
-
-    const targetPlatforms = (Array.isArray(platforms) ? platforms : ['instagram']).filter(Boolean) as PublishPlatform[];
     if (targetPlatforms.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Select at least one social profile to publish to.' },
@@ -51,7 +54,7 @@ export async function POST(req: Request) {
       businessId,
       title: postTitle,
       caption,
-      slides,
+      slides: dropMediaAfterPublish ? [] : cleanSlides,
       platforms: targetPlatforms,
       scheduledFor: scheduledFor || new Date().toISOString(),
       status: 'publishing',
@@ -63,12 +66,15 @@ export async function POST(req: Request) {
       postId,
       title: postTitle,
       caption,
-      slides,
+      textPost,
+      slides: cleanSlides,
       platforms: targetPlatforms,
+      platformFormats,
+      dropMediaAfterPublish: Boolean(dropMediaAfterPublish),
     });
 
-    // Replace inline data-URLs with public Storage URLs in CarouselSlide rows
-    if (outcome.publicSlideUrls.length > 0) {
+    // Replace inline data-URLs with public Storage URLs in CarouselSlide rows (unless dropped)
+    if (outcome.publicSlideUrls.length > 0 && !dropMediaAfterPublish) {
       await prisma.carouselSlide.deleteMany({ where: { contentId: postId } });
       await prisma.carouselSlide.createMany({
         data: outcome.publicSlideUrls.map((url, idx) => ({
@@ -89,6 +95,7 @@ export async function POST(req: Request) {
         postId,
         status: outcome.overallStatus,
         publicSlideUrls: outcome.publicSlideUrls,
+        mediaDroppedFromSupabase: Boolean(outcome.mediaDroppedFromSupabase),
         results: outcome.results,
         error: anySuccess
           ? undefined
