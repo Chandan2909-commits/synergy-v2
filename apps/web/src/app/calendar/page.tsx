@@ -27,8 +27,11 @@ import {
   RefreshCw,
   Sliders,
   Send,
+  Palette,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
+import { CanvaImportModal } from '@/components/canva/CanvaImportModal';
+import { PublishCarouselModal } from '@/components/publish/PublishCarouselModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { POST_STATUS_CONFIG } from '@synergy/shared';
 
@@ -78,6 +81,10 @@ export default function CalendarPage() {
   const [copiedCaption, setCopiedCaption] = useState<boolean>(false);
   const isDispatchingRef = useRef<boolean>(false);
   const dispatchedPostIdsRef = useRef<Set<string>>(new Set());
+  const [canvaModalOpen, setCanvaModalOpen] = useState(false);
+  const [canvaTitle, setCanvaTitle] = useState('Canva Carousel');
+  const [canvaSlides, setCanvaSlides] = useState<string[]>([]);
+  const [canvaPublishOpen, setCanvaPublishOpen] = useState(false);
 
   // Sync scheduled posts from API, Bridge, and LocalStorage
   const syncScheduledPosts = useCallback(async (isManualRefresh = false) => {
@@ -557,6 +564,15 @@ export default function CalendarPage() {
               Post History ({scheduledPosts.length})
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setCanvaModalOpen(true)}
+            className="btn btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
+          >
+            <Palette className="w-3.5 h-3.5 text-cyan-600" />
+            <span>Import from Canva</span>
+          </button>
 
           <Link
             href="/content-studio"
@@ -1181,6 +1197,30 @@ export default function CalendarPage() {
           </div>
         </div>
       )}
+
+      <CanvaImportModal
+        isOpen={canvaModalOpen}
+        onClose={() => setCanvaModalOpen(false)}
+        businessId={business?.id || 'biz-crosstech'}
+        onImported={({ title, slides }) => {
+          setCanvaTitle(title);
+          setCanvaSlides(slides);
+          setCanvaPublishOpen(true);
+        }}
+      />
+
+      <PublishCarouselModal
+        isOpen={canvaPublishOpen}
+        onClose={() => setCanvaPublishOpen(false)}
+        businessId={business?.id || 'biz-crosstech'}
+        businessName={business?.name || 'Synergy'}
+        postTitle={canvaTitle}
+        initialCaption={`${canvaTitle}\n\nSwipe through! #Growth #MarketingOps`}
+        compiledImages={canvaSlides}
+        totalSlidesCount={canvaSlides.length}
+        onCompileRequired={async () => canvaSlides}
+        onPublishedSuccess={() => syncScheduledPosts(true)}
+      />
     </div>
   );
 }

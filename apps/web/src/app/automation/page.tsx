@@ -1,149 +1,325 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Sparkles,
   Play,
   Clock,
   CheckCircle2,
-  AlertTriangle,
-  Sliders,
-  Shield,
-  Bot,
   Zap,
   Plus,
   Workflow,
+  Palette,
+  Copy,
+  Check,
+  Power,
+  Trash2,
+  Loader2,
+  Sparkles,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
+import { CanvaImportModal } from '@/components/canva/CanvaImportModal';
+import { PublishCarouselModal } from '@/components/publish/PublishCarouselModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { ApprovalMode } from '@synergy/types';
+
+interface AutomationWorkflowItem {
+  id: string;
+  businessId: string;
+  name: string;
+  description: string;
+  triggerType: string;
+  slots: string[];
+  targetPlatforms: string[];
+  topics: string[];
+  personas: string[];
+  approvalMode: ApprovalMode;
+  isActive: boolean;
+  budgetUsd: number;
+  currentSpendUsd: number;
+  lastRunAt: string | null;
+}
 
 export default function AutomationPage() {
   const { getCurrentBusiness, setTopbarLoading } = useWorkspaceStore();
   const business = getCurrentBusiness();
+  const bizId = business?.id || 'biz-crosstech';
 
-  const [approvalMode, setApprovalMode] = useState<ApprovalMode>('conditional');
+  const [workflows, setWorkflows] = useState<AutomationWorkflowItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [runningId, setRunningId] = useState<string | null>(null);
   const [triggerStatus, setTriggerStatus] = useState<string | null>(null);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
-  const [workflows, setWorkflows] = useState<
-    Array<{
-      id: string;
-      name: string;
-      description: string;
-      schedule: string;
-      targetPlatforms: string[];
-      personas: string[];
-      isActive: boolean;
-      lastRun: string;
-      budgetUsd: number;
-      currentSpendUsd: number;
-    }>
-  >([]);
-
-  // Modal State
+  // Create Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newWfName, setNewWfName] = useState('');
   const [newWfDesc, setNewWfDesc] = useState('');
-  const [newWfSchedule, setNewWfSchedule] = useState('Every Monday at 9:00 AM UTC');
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['LinkedIn', 'X']);
+  const [newWfSlots, setNewWfSlots] = useState('09:00, 12:00, 15:00, 18:00, 21:00');
+  const [newWfTopics, setNewWfTopics] = useState(
+    'Industry insights\nCommon mistakes\nGrowth framework\nCase study metrics\nFounder lesson'
+  );
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['instagram']);
 
-  const handleCreateWorkflow = (e: React.FormEvent) => {
+  // Hybrid Canva Import -> Publish Flow
+  const [canvaModalOpen, setCanvaModalOpen] = useState(false);
+  const [canvaImportedTitle, setCanvaImportedTitle] = useState('Canva Carousel');
+  const [canvaImportedSlides, setCanvaImportedSlides] = useState<string[]>([]);
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+
+  const loadWorkflows = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/automation?businessId=${encodeURIComponent(bizId)}`, {
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && Array.isArray(data.workflows)) {
+        setWorkflows(data.workflows);
+      }
+    } catch {} finally {
+      setLoading(false);
+    }
+  }, [bizId]);
+
+  useEffect(() => {
+    loadWorkflows();
+  }, [loadWorkflows]);
+
+  const handleToggleActive = async (wf: AutomationWorkflowItem) => {
+    const next = !wf.isActive;
+    setWorkflows((prev) => prev.map((w) => (w.id === wf.id ? { ...w, isActive: next } : w)));
+    await fetch('/api/automation', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: wf.id, isActive: next }),
+    }).catch(() => {});
+  };
+
+  const handleChangeApprovalMode = async (mode: ApprovalMode) => {
+    const primary = workflows[0];
+    setWorkflows((prev) => prev.map((w) => ({ ...w, approvalMode: mode })));
+    if (primary) {
+      await fetch('/api/automation', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: primary.id, approvalMode: mode }),
+      }).catch(() => {});
+    }
+  };
+
+  const handleUpdateSlots = async (wf: AutomationWorkflowItem, rawSlots: string) => {
+    const slots = rawSlots
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setWorkflows((prev) => prev.map((w) => (w.id === wf.id ? { ...w, slots } : w)));
+    await fetch('/api/automation', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: wf.id, slots }),
+    }).catch(() => {});
+  };
+
+  const handleTogglePlatform = async (wf: AutomationWorkflowItem, platform: string) => {
+    const exists = wf.targetPlatforms.includes(platform);
+    const next = exists
+      ? wf.targetPlatforms.filter((p) => p !== platform)
+      : [...wf.targetPlatforms, platform];
+    if (next.length === 0) return;
+
+    setWorkflows((prev) =>
+      prev.map((w) => (w.id === wf.id ? { ...w, targetPlatforms: next } : w))
+    );
+    await fetch('/api/automation', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: wf.id, targetPlatforms: next }),
+    }).catch(() => {});
+  };
+
+  const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWfName.trim()) return;
 
-    const newWf = {
-      id: `wf-${Date.now()}`,
-      name: newWfName.trim(),
-      description: newWfDesc.trim() || 'Autonomous content planning, generation, and validation pipeline.',
-      schedule: newWfSchedule,
-      targetPlatforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['LinkedIn'],
-      personas: ['Strategist', 'Writer', 'Designer', 'QA Agent'],
-      isActive: true,
-      lastRun: 'Never',
-      budgetUsd: 50,
-      currentSpendUsd: 0,
-    };
+    const slots = newWfSlots
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const topics = newWfTopics
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
-    setWorkflows((prev) => [newWf, ...prev]);
-    setNewWfName('');
-    setNewWfDesc('');
-    setIsModalOpen(false);
+    const res = await fetch('/api/automation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        businessId: bizId,
+        name: newWfName.trim(),
+        description:
+          newWfDesc.trim() ||
+          'Autonomous AI copywriting, server slide rendering, and direct API publishing.',
+        slots,
+        topics,
+        targetPlatforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['instagram'],
+        approvalMode: 'full_auto',
+        isActive: true,
+      }),
+    });
+    if (res.ok) {
+      setNewWfName('');
+      setNewWfDesc('');
+      setIsModalOpen(false);
+      await loadWorkflows();
+    }
   };
 
-  const handleTriggerManual = (wfName: string) => {
+  const handleDeleteWorkflow = async (id: string) => {
+    if (!confirm('Delete this automation workflow?')) return;
+    setWorkflows((prev) => prev.filter((w) => w.id !== id));
+    await fetch(`/api/automation?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(
+      () => {}
+    );
+  };
+
+  const handleTriggerManual = async (wf: AutomationWorkflowItem) => {
     setTriggerStatus(null);
+    setRunningId(wf.id);
     setTopbarLoading(true);
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/cron/autopilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workflowId: wf.id }),
+      });
+      const data = await res.json();
+      const firstRun = data?.autopilotRuns?.[0];
+      if (!res.ok || !data?.success) {
+        setTriggerStatus(`Autopilot error: ${data?.error || 'Execution failed'}`);
+      } else {
+        setTriggerStatus(
+          firstRun?.message || `Executed "${wf.name}" — check Post History in Calendar.`
+        );
+        await loadWorkflows();
+      }
+    } catch (err: any) {
+      setTriggerStatus(`Autopilot failed: ${err?.message || 'Network error'}`);
+    } finally {
+      setRunningId(null);
       setTopbarLoading(false);
-      setTriggerStatus(`Pipeline "${wfName}" queued for execution in background queue.`);
-      setTimeout(() => setTriggerStatus(null), 4000);
-    }, 800);
+    }
   };
+
+  const activeApprovalMode: ApprovalMode = workflows[0]?.approvalMode || 'full_auto';
+  const cronUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/cron/autopilot`
+      : 'https://synergyapp.crosstechsolutions.in/api/cron/autopilot';
 
   return (
     <div className="animate-page-enter space-y-5">
       <SignatureHeroCard
-        tagBadge={`${business?.name || 'CrossTech'} • Marketing Automation`}
-        title="Autonomous Marketing Engine & Workflows"
-        description="Continuous marketing operations. Synergy autonomously plans, drafts, designs, validates, and queues multi-platform content on recurring schedules without manual prompt engineering."
+        tagBadge={`${business?.name || 'CrossTech'} • Hybrid Autopilot & Canva`}
+        title="Autonomous 5x/Day Engine & Workflows"
+        description="Run unattended 5 posts/day with server-rendered Brand Kit carousels published directly via official Social APIs — or import designs from Canva anytime for immediate or scheduled posting."
         primaryAction={
-          <button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="btn-hero-primary cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Create Workflow</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCanvaModalOpen(true)}
+              className="btn-hero-secondary cursor-pointer flex items-center gap-1.5"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Import from Canva</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(true)}
+              className="btn-hero-primary cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Workflow</span>
+            </button>
+          </div>
         }
       />
 
       {triggerStatus && (
-        <div className="p-3 bg-blue-50 border border-blue-200 rounded-md text-xs font-bold text-blue-900 animate-fade-in flex items-center gap-2">
+        <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs font-bold text-blue-900 animate-fade-in flex items-center gap-2">
           <Zap className="w-4 h-4 text-blue-600 shrink-0" />
           <span>{triggerStatus}</span>
         </div>
       )}
+
+      {/* Unattended Cron Endpoint Banner */}
+      <div className="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
+        <div className="space-y-0.5">
+          <div className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-purple-600" />
+            <span>24/7 Unattended Cron Endpoint (for 5x/Day Posting Even When Browser Is Closed)</span>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Ping this URL every 15–30 min via cron-job.org / Upstash QStash (in addition to Vercel&apos;s daily cron) to dispatch all due scheduled posts and 5x/day autopilot slots.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <code className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-700">
+            {cronUrl}
+          </code>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(cronUrl);
+              setCopiedWebhook(true);
+              setTimeout(() => setCopiedWebhook(false), 1800);
+            }}
+            className="btn btn-secondary text-xs"
+          >
+            {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedWebhook ? 'Copied' : 'Copy URL'}</span>
+          </button>
+        </div>
+      </div>
 
       {/* Global Safety & Approval Mode Selector Card */}
       <div className="card p-5 space-y-3">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
             <h3 className="font-heading font-bold text-base text-neutral-900">
-              Autonomous Approval & Safety Policy
+              Autonomous Approval &amp; Safety Policy
             </h3>
             <p className="text-xs text-muted">
-              Configure human oversight level before background queue publishing
+              Persisted in Supabase — controls whether generated 5x/day posts publish directly or wait for approval
             </p>
           </div>
           <span className="text-xs font-mono font-bold text-slate-500 uppercase">
-            Mode: {approvalMode.toUpperCase()}
+            Mode: {activeApprovalMode.toUpperCase()}
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-4 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
           {[
             {
               id: 'manual',
               title: 'Mode A — Manual Approval',
-              desc: 'AI drafts & QA validates all content, but an authorized human team member must explicitly approve each post before publishing.',
+              desc: 'AI generates & renders carousel slides into Supabase, holding them in pending_approval until reviewed.',
             },
             {
               id: 'conditional',
               title: 'Mode B — Conditional Autonomy',
-              desc: 'Content passing strict Brand Kit score (>95%) and zero policy flags publishes automatically. Edge cases or low confidence escalate to human review.',
+              desc: 'Generates Brand Kit carousels on schedule and publishes automatically when tokens are healthy.',
             },
             {
               id: 'full_auto',
               title: 'Mode C — Full Auto-Publishing',
-              desc: 'Continuous autonomous planning and publishing directly into verified platform queues within configured monthly budget limits.',
+              desc: '100% unattended 5 posts/day: AI copy → server JPEG render → Supabase Storage → live social API.',
             },
           ].map((mode) => {
-            const isSelected = approvalMode === mode.id;
+            const isSelected = activeApprovalMode === mode.id;
             return (
               <div
                 key={mode.id}
-                onClick={() => setApprovalMode(mode.id as ApprovalMode)}
+                onClick={() => handleChangeApprovalMode(mode.id as ApprovalMode)}
                 className={`p-4 rounded-lg border cursor-pointer transition-all ${
                   isSelected
                     ? 'border-neutral-900 bg-slate-50 shadow-sm'
@@ -156,9 +332,7 @@ export default function AutomationPage() {
                   </span>
                   {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed font-normal">
-                  {mode.desc}
-                </p>
+                <p className="text-xs text-slate-600 leading-relaxed font-normal">{mode.desc}</p>
               </div>
             );
           })}
@@ -171,12 +345,15 @@ export default function AutomationPage() {
           <h3 className="font-heading font-bold text-lg text-neutral-900">
             Active Marketing Pipelines
           </h3>
-          <span className="text-xs text-muted font-medium">
-            Background Queue Scheduler
-          </span>
+          <span className="text-xs text-muted font-medium">Synced with Supabase</span>
         </div>
 
-        {workflows.length === 0 ? (
+        {loading ? (
+          <div className="card p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Loading Supabase automation pipelines...</span>
+          </div>
+        ) : workflows.length === 0 ? (
           <div className="card p-12 text-center max-w-xl mx-auto space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-400">
               <Workflow className="w-6 h-6" />
@@ -184,9 +361,6 @@ export default function AutomationPage() {
             <h3 className="font-heading font-bold text-lg text-neutral-900">
               No automated workflows yet
             </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Create a recurring schedule (e.g., Weekly content engine or mid-week industry reactions) to autonomously orchestrate your AI personas.
-            </p>
             <button
               type="button"
               onClick={() => setIsModalOpen(true)}
@@ -200,59 +374,102 @@ export default function AutomationPage() {
           <div className="space-y-4">
             {workflows.map((wf) => (
               <div key={wf.id} className="card p-6 space-y-4">
-                <div className="flex items-start justify-between">
+                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-3">
                       <h4 className="font-heading font-bold text-base text-neutral-900">
                         {wf.name}
                       </h4>
-                      <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-pill border border-emerald-200">
-                        Active Schedule
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(wf)}
+                        className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-pill border inline-flex items-center gap-1 cursor-pointer ${
+                          wf.isActive
+                            ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            : 'text-slate-600 bg-slate-100 border-slate-200'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        <span>{wf.isActive ? 'Autopilot ON' : 'Paused'}</span>
+                      </button>
                     </div>
                     <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
                       {wf.description}
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerManual(wf.name)}
-                    className="btn btn-secondary text-xs cursor-pointer"
-                  >
-                    <Play className="w-3 h-3" />
-                    <span>Execute Now</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={runningId === wf.id}
+                      onClick={() => handleTriggerManual(wf)}
+                      className="btn btn-primary text-xs cursor-pointer"
+                    >
+                      {runningId === wf.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Play className="w-3 h-3" />
+                      )}
+                      <span>
+                        {runningId === wf.id ? 'Generating & Posting...' : 'Run 1 Slot Now'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWorkflow(wf.id)}
+                      className="btn btn-secondary text-xs text-rose-700 hover:bg-rose-50"
+                      title="Delete workflow"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-4 p-3 bg-slate-50 rounded-md border border-border text-xs">
-                  <div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-3.5 bg-slate-50 rounded-xl border border-border text-xs">
+                  <div className="space-y-1">
                     <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Execution Schedule
+                      Daily Slots UTC ({wf.slots.length}/day)
                     </span>
-                    <span className="font-semibold text-slate-800">{wf.schedule}</span>
+                    <input
+                      type="text"
+                      defaultValue={wf.slots.join(', ')}
+                      onBlur={(e) => handleUpdateSlots(wf, e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-neutral-900"
+                    />
                   </div>
-                  <div>
+
+                  <div className="space-y-1">
                     <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Target Platforms
+                      Target Profiles
                     </span>
-                    <span className="font-semibold text-slate-800">
-                      {wf.targetPlatforms.join(', ')}
-                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['instagram', 'threads', 'facebook', 'linkedin', 'x'].map((plat) => {
+                        const on = wf.targetPlatforms.includes(plat);
+                        return (
+                          <button
+                            key={plat}
+                            type="button"
+                            onClick={() => handleTogglePlatform(wf, plat)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                              on
+                                ? 'bg-neutral-900 text-white border-neutral-900'
+                                : 'bg-white text-slate-500 border-slate-200'
+                            }`}
+                          >
+                            {plat}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div>
+
+                  <div className="space-y-1">
                     <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Personas Orchestrated
+                      Last Autopilot Run
                     </span>
-                    <span className="font-semibold text-slate-800">
-                      {wf.personas.join(' → ')}
+                    <span className="font-semibold text-slate-800 block pt-1">
+                      {wf.lastRunAt ? new Date(wf.lastRunAt).toLocaleString() : 'Never run yet'}
                     </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 font-bold uppercase text-[10px] block">
-                      Last Execution Run
-                    </span>
-                    <span className="font-semibold text-slate-800">{wf.lastRun}</span>
                   </div>
                 </div>
               </div>
@@ -278,46 +495,41 @@ export default function AutomationPage() {
                   required
                   value={newWfName}
                   onChange={(e) => setNewWfName(e.target.value)}
-                  placeholder="e.g. Weekly Content Production Pipeline"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                  placeholder="e.g. Daily 5x Instagram Carousel Engine"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-neutral-900"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Description
+                  Daily UTC Time Slots (comma-separated for 5x/day)
+                </label>
+                <input
+                  type="text"
+                  value={newWfSlots}
+                  onChange={(e) => setNewWfSlots(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-mono text-neutral-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Rotating Content Topics (one per line)
                 </label>
                 <textarea
-                  rows={2}
-                  value={newWfDesc}
-                  onChange={(e) => setNewWfDesc(e.target.value)}
-                  placeholder="What will this workflow plan and generate?"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                  rows={4}
+                  value={newWfTopics}
+                  onChange={(e) => setNewWfTopics(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-neutral-900"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Execution Schedule
+                  Target Social Profiles
                 </label>
-                <select
-                  value={newWfSchedule}
-                  onChange={(e) => setNewWfSchedule(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900"
-                >
-                  <option value="Every Sunday at 10:00 AM UTC">Every Sunday at 10:00 AM UTC</option>
-                  <option value="Every Monday at 9:00 AM UTC">Every Monday at 9:00 AM UTC</option>
-                  <option value="Every Wednesday at 2:00 PM UTC">Every Wednesday at 2:00 PM UTC</option>
-                  <option value="Daily at 8:00 AM UTC">Daily at 8:00 AM UTC</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Target Platforms
-                </label>
-                <div className="flex gap-2">
-                  {['Instagram', 'LinkedIn', 'X'].map((plat) => {
+                <div className="flex flex-wrap gap-2">
+                  {['instagram', 'threads', 'facebook', 'linkedin', 'x'].map((plat) => {
                     const isChecked = selectedPlatforms.includes(plat);
                     return (
                       <button
@@ -330,7 +542,7 @@ export default function AutomationPage() {
                               : [...prev, plat]
                           );
                         }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase border cursor-pointer ${
                           isChecked
                             ? 'bg-neutral-900 text-white border-neutral-900'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -347,21 +559,44 @@ export default function AutomationPage() {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold hover:bg-neutral-800 cursor-pointer shadow-sm"
+                  className="px-4 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold"
                 >
-                  Save & Activate
+                  Save &amp; Activate
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      <CanvaImportModal
+        isOpen={canvaModalOpen}
+        onClose={() => setCanvaModalOpen(false)}
+        businessId={bizId}
+        onImported={({ title, slides }) => {
+          setCanvaImportedTitle(title);
+          setCanvaImportedSlides(slides);
+          setPublishModalOpen(true);
+        }}
+      />
+
+      <PublishCarouselModal
+        isOpen={publishModalOpen}
+        onClose={() => setPublishModalOpen(false)}
+        businessId={bizId}
+        businessName={business?.name || 'Synergy'}
+        postTitle={canvaImportedTitle}
+        initialCaption={`${canvaImportedTitle}\n\nSwipe through for the breakdown! #Growth #MarketingOps`}
+        compiledImages={canvaImportedSlides}
+        totalSlidesCount={canvaImportedSlides.length}
+        onCompileRequired={async () => canvaImportedSlides}
+      />
     </div>
   );
 }
