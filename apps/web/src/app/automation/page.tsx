@@ -8,17 +8,13 @@ import {
   Zap,
   Plus,
   Workflow,
-  Palette,
   Copy,
   Check,
   Power,
   Trash2,
   Loader2,
-  Sparkles,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
-import { CanvaImportModal } from '@/components/canva/CanvaImportModal';
-import { PublishCarouselModal } from '@/components/publish/PublishCarouselModal';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { ApprovalMode } from '@synergy/types';
 
@@ -59,12 +55,6 @@ export default function AutomationPage() {
     'Industry insights\nCommon mistakes\nGrowth framework\nCase study metrics\nFounder lesson'
   );
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['instagram']);
-
-  // Hybrid Canva Import -> Publish Flow
-  const [canvaModalOpen, setCanvaModalOpen] = useState(false);
-  const [canvaImportedTitle, setCanvaImportedTitle] = useState('Canva Carousel');
-  const [canvaImportedSlides, setCanvaImportedSlides] = useState<string[]>([]);
-  const [publishModalOpen, setPublishModalOpen] = useState(false);
 
   const loadWorkflows = useCallback(async () => {
     setLoading(true);
@@ -219,28 +209,18 @@ export default function AutomationPage() {
   return (
     <div className="animate-page-enter space-y-5">
       <SignatureHeroCard
-        tagBadge={`${business?.name || 'CrossTech'} • Hybrid Autopilot & Canva`}
+        tagBadge={`${business?.name || 'CrossTech'} • Autonomous Autopilot`}
         title="Autonomous 5x/Day Engine & Workflows"
-        description="Run unattended 5 posts/day with server-rendered Brand Kit carousels published directly via official Social APIs — or import designs from Canva anytime for immediate or scheduled posting."
+        description="Run unattended 5 posts/day with server-rendered Brand Kit carousels published directly via official Social APIs."
         primaryAction={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCanvaModalOpen(true)}
-              className="btn-hero-secondary cursor-pointer flex items-center gap-1.5"
-            >
-              <Palette className="w-3.5 h-3.5" />
-              <span>Import from Canva</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(true)}
-              className="btn-hero-primary cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Workflow</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(true)}
+            className="btn-hero-primary cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Workflow</span>
+          </button>
         }
       />
 
@@ -575,28 +555,6 @@ export default function AutomationPage() {
         </div>
       )}
 
-      <CanvaImportModal
-        isOpen={canvaModalOpen}
-        onClose={() => setCanvaModalOpen(false)}
-        businessId={bizId}
-        onImported={({ title, slides }) => {
-          setCanvaImportedTitle(title);
-          setCanvaImportedSlides(slides);
-          setPublishModalOpen(true);
-        }}
-      />
-
-      <PublishCarouselModal
-        isOpen={publishModalOpen}
-        onClose={() => setPublishModalOpen(false)}
-        businessId={bizId}
-        businessName={business?.name || 'Synergy'}
-        postTitle={canvaImportedTitle}
-        initialCaption={`${canvaImportedTitle}\n\nSwipe through for the breakdown! #Growth #MarketingOps`}
-        compiledImages={canvaImportedSlides}
-        totalSlidesCount={canvaImportedSlides.length}
-        onCompileRequired={async () => canvaImportedSlides}
-      />
     </div>
   );
 }

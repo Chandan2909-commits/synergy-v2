@@ -7,7 +7,6 @@ import {
   Linkedin,
   Twitter,
   AtSign,
-  Palette,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
@@ -119,19 +118,6 @@ export default function IntegrationsPage() {
       tokenHealth: 'Not configured',
       permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
     },
-    canva: {
-      name: 'Canva Connect REST API v1',
-      accountName: '',
-      accountId: '',
-      clientId: '',
-      clientSecret: '',
-      accessToken: '',
-      status: 'Not Connected',
-      isConnected: false,
-      lastSync: 'Never',
-      tokenHealth: 'Not configured',
-      permissions: ['design:meta:read', 'design:content:read'],
-    },
   });
 
   // Load saved credentials from localStorage then sync with Supabase
@@ -150,7 +136,6 @@ export default function IntegrationsPage() {
             x: { ...prev.x, ...(parsed.x || {}) },
             threads: { ...prev.threads, ...(parsed.threads || {}) },
             facebook: { ...prev.facebook, ...(parsed.facebook || {}) },
-            canva: { ...prev.canva, ...(parsed.canva || {}) },
           }));
         } catch {}
       }
@@ -173,7 +158,6 @@ export default function IntegrationsPage() {
             x: { ...prev.x, ...(sc.x || {}) },
             threads: { ...prev.threads, ...(sc.threads || {}) },
             facebook: { ...prev.facebook, ...(sc.facebook || {}) },
-            canva: { ...prev.canva, ...(sc.canva || {}) },
           };
           if (typeof window !== 'undefined') {
             localStorage.setItem(`synergy_social_creds_${bizId}`, JSON.stringify(next));
@@ -188,7 +172,7 @@ export default function IntegrationsPage() {
     };
   }, [business?.id]);
 
-  const handleTestConnection = async (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook' | 'canva') => {
+  const handleTestConnection = async (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     setFeedback(null);
     setTopbarLoading(true);
     const creds = platforms[platformKey];
@@ -280,7 +264,7 @@ export default function IntegrationsPage() {
     }
   };
 
-  const renderVerificationProgress = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook' | 'canva') => {
+  const renderVerificationProgress = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     const progress = testProgress[platformKey];
     if (!progress) return null;
 
@@ -352,7 +336,7 @@ export default function IntegrationsPage() {
     );
   };
 
-  const handleSavePlatform = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook' | 'canva') => {
+  const handleSavePlatform = (platformKey: 'instagram' | 'linkedin' | 'x' | 'threads' | 'facebook') => {
     setFeedback(null);
     setTopbarLoading(true);
 
@@ -1222,143 +1206,6 @@ export default function IntegrationsPage() {
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Permissions:</span>
               {platforms.facebook.permissions.map((p) => (
-                <span key={p} className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
-                  {p}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* 6. CANVA CONNECT REST API CARD */}
-        <div className="card-surface p-6 space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 to-purple-600 flex items-center justify-center text-white shadow-sm">
-                <Palette className="w-6 h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-heading font-bold text-base text-neutral-900">
-                    Canva Connect API (Design &amp; Carousel Export)
-                  </h3>
-                  <span
-                    className={`badge ${platforms.canva.isConnected ? 'badge-success' : 'badge-neutral'}`}
-                  >
-                    {platforms.canva.status}
-                  </span>
-                </div>
-                <p className="text-xs text-muted mt-0.5">
-                  Browse your Canva designs, export multi-slide carousels cleanly, and schedule or post via Synergy
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleTestConnection('canva')}
-                className="btn btn-secondary text-xs"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Test API Keys</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSavePlatform('canva')}
-                className="btn btn-primary text-xs"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Save Canva Config</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="settings-label">Canva Integration Client ID</label>
-              <input
-                type="text"
-                placeholder="OC-..."
-                value={platforms.canva.clientId}
-                onChange={(e) =>
-                  setPlatforms({
-                    ...platforms,
-                    canva: { ...platforms.canva, clientId: e.target.value },
-                  })
-                }
-                className="settings-input font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="settings-label flex items-center justify-between">
-                <span>Canva Client Secret</span>
-                <button
-                  type="button"
-                  onClick={() => toggleSecret('canva_secret')}
-                  className="text-slate-400 hover:text-slate-700 text-xs flex items-center gap-1 font-normal"
-                >
-                  {showSecrets['canva_secret'] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  <span>{showSecrets['canva_secret'] ? 'Hide' : 'Show'}</span>
-                </button>
-              </label>
-              <input
-                type={showSecrets['canva_secret'] ? 'text' : 'password'}
-                placeholder="cnvca..."
-                value={platforms.canva.clientSecret}
-                onChange={(e) =>
-                  setPlatforms({
-                    ...platforms,
-                    canva: { ...platforms.canva, clientSecret: e.target.value },
-                  })
-                }
-                className="settings-input font-mono"
-              />
-            </div>
-
-            <div className="col-span-2">
-              <label className="settings-label flex items-center justify-between">
-                <span>Canva OAuth Access Token *</span>
-                <button
-                  type="button"
-                  onClick={() => toggleSecret('canva_token')}
-                  className="text-slate-400 hover:text-slate-700 text-xs flex items-center gap-1 font-normal"
-                >
-                  {showSecrets['canva_token'] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  <span>{showSecrets['canva_token'] ? 'Hide' : 'Show'}</span>
-                </button>
-              </label>
-              <input
-                type={showSecrets['canva_token'] ? 'text' : 'password'}
-                placeholder="Paste your Canva Connect OAuth Bearer Access Token"
-                value={platforms.canva.accessToken}
-                onChange={(e) =>
-                  setPlatforms({
-                    ...platforms,
-                    canva: { ...platforms.canva, accessToken: e.target.value },
-                  })
-                }
-                className="settings-input font-mono"
-              />
-            </div>
-          </div>
-
-          {renderVerificationProgress('canva')}
-
-          {/* Token Health & Granted Permissions */}
-          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-            <div className="flex items-center gap-3">
-              <span className="text-slate-500 font-medium">Token Health:</span>
-              <span className="text-emerald-700 font-semibold">{platforms.canva.tokenHealth}</span>
-              <span className="text-slate-400">•</span>
-              <span className="text-slate-500 font-medium">Last Synced:</span>
-              <span className="text-slate-700 font-semibold">{platforms.canva.lastSync}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Permissions:</span>
-              {platforms.canva.permissions.map((p) => (
                 <span key={p} className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
                   {p}
                 </span>
