@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   getBrandDetailsForAI,
+  resolveMentionedProductsBlock,
   summarizeBrandDetailsForPrompt,
 } from '@/lib/server/brandContext';
 import { getGlobalAiKeysForOrg, resolveBusinessRecord } from '@/lib/server/workspaceDb';
@@ -510,6 +511,13 @@ export async function POST(req: Request) {
       estimatedTokensSaved: brandBrief.estimatedTokensSaved,
       method: brandBrief.method,
     };
+    const mentionedProductsBlock = resolveMentionedProductsBlock(
+      String(prompt || instruction || ''),
+      brandDetails.products
+    );
+    const effectiveBrandBlock = mentionedProductsBlock
+      ? `${brandBrief.compactBlock}\n\n${mentionedProductsBlock}`
+      : brandBrief.compactBlock;
 
     // ------------------------------------------------------------------------
     // MODE 1: GENERATE FULL CAROUSEL (Variable Values Only — Never Touches HTML)
@@ -518,7 +526,7 @@ export async function POST(req: Request) {
       const systemPrompt = `You are an elite B2B & creator carousel strategist and copywriter.
 Your task is to convert the user's Content Objective into a structured multi-slide carousel tailored strictly to this brand.
 
-${brandBrief.compactBlock}
+${effectiveBrandBlock}
 
 CRITICAL RULES:
 1. Read and obey the BRAND CONTEXT above before writing anything — align examples, value propositions, offerings, audience tone, and vocabulary with what the company actually does.
@@ -614,7 +622,7 @@ CRITICAL RULES:
       if (effectiveAction === 'text_only' || effectiveAction === 'both') {
         const textSystemPrompt = `You rewrite a single social carousel slide into structured JSON fields.
 
-${brandBrief.compactBlock}
+${effectiveBrandBlock}
 
 CRITICAL RULES:
 1. Read the BRAND CONTEXT above first and align every claim, offer, and example with this business.
@@ -773,7 +781,7 @@ Generate 3 distinct, high-contrast CSS variations.`;
 
       const sysPrompt = `You are an expert social copywriter writing a ${channelLabel}.
 
-${brandBrief.compactBlock}
+${effectiveBrandBlock}
 
 CRITICAL RULES:
 1. Refer directly to the Brand Identity, What We Do, Offerings, and Audience above — use specific product/brand details (e.g. only mention specific products requested in the prompt if the user scopes to them).

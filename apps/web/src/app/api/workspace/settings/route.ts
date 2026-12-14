@@ -38,11 +38,11 @@ export async function GET(req: Request) {
       getGlobalAiKeysForOrg(orgId),
       prisma.aIPersona.findMany({ orderBy: { createdAt: 'asc' } }),
       prisma
-        .$queryRawUnsafe<Array<{ brandIdentity?: string; whatWeDo?: string }>>(
-          `SELECT "brandIdentity", "whatWeDo" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
+        .$queryRawUnsafe<Array<{ brandIdentity?: string; whatWeDo?: string; productsJson?: string }>>(
+          `SELECT "brandIdentity", "whatWeDo", "productsJson" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
           business.id
         )
-        .catch(() => [] as Array<{ brandIdentity?: string; whatWeDo?: string }>),
+        .catch(() => [] as Array<{ brandIdentity?: string; whatWeDo?: string; productsJson?: string }>),
     ]);
 
     const storedPersonas = safeJsonParse<Array<Record<string, any>>>(bk.aiPersonasJson, []).map(
@@ -54,6 +54,10 @@ export async function GET(req: Request) {
 
     const brandIdentity = extRows?.[0]?.brandIdentity || '';
     const whatWeDo = extRows?.[0]?.whatWeDo || '';
+    const products = safeJsonParse<Array<{ id: string; title: string; description: string }>>(
+      extRows?.[0]?.productsJson,
+      []
+    );
 
     return NextResponse.json({
       success: true,
@@ -64,6 +68,7 @@ export async function GET(req: Request) {
         tagline: bk.tagline || '',
         brandIdentity,
         whatWeDo,
+        products,
         websiteUrl: bk.websiteUrl || '',
         iconUrl: bk.iconUrl || '',
         logoUrl: bk.logoUrl || '',

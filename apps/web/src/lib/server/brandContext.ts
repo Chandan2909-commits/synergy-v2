@@ -1,6 +1,11 @@
 import crypto from 'crypto';
 import { prisma } from './prisma';
-import { ensureBrandKit, resolveBusinessRecord, safeJsonParse } from './workspaceDb';
+import {
+  BrandProductItem,
+  ensureBrandKit,
+  resolveBusinessRecord,
+  safeJsonParse,
+} from './workspaceDb';
 
 export interface ResolvedBrandDetails {
   businessId: string;
@@ -9,6 +14,7 @@ export interface ResolvedBrandDetails {
   tagline: string;
   brandIdentity: string;
   whatWeDo: string;
+  products: BrandProductItem[];
   brandVoice: string[];
   targetAudience: string;
   contentRestrictions: string[];
@@ -28,22 +34,30 @@ export async function getBrandDetailsForAI(
 
   let brandIdentity = '';
   let whatWeDo = '';
+  let dbProducts: BrandProductItem[] = [];
   try {
     const rows = await prisma.$queryRawUnsafe<
-      Array<{ brandIdentity?: string; whatWeDo?: string }>
+      Array<{ brandIdentity?: string; whatWeDo?: string; productsJson?: string }>
     >(
-      `SELECT "brandIdentity", "whatWeDo" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
+      `SELECT "brandIdentity", "whatWeDo", "productsJson" FROM "BrandKit" WHERE "businessId" = $1 LIMIT 1`,
       business.id
     );
     if (rows?.[0]) {
       brandIdentity = rows[0].brandIdentity || '';
       whatWeDo = rows[0].whatWeDo || '';
+      dbProducts = safeJsonParse<BrandProductItem[]>(rows[0].productsJson, []);
     }
   } catch {
     // Non-fatal fallback if column check hits legacy state
   }
 
   const fb = fallbackClientBrandKit || {};
+  const products =
+    dbProducts.length > 0
+      ? dbProducts
+      : Array.isArray(fb.products)
+        ? (fb.products as BrandProductItem[])
+        : [];
   const brandName = (bk.brandName || fb.brandName || business.name || 'Synergy').trim();
   const websiteUrl = (bk.websiteUrl || fb.websiteUrl || '').trim();
   const tagline = (bk.tagline || fb.tagline || '').trim();
@@ -90,11 +104,40 @@ export async function getBrandDetailsForAI(
     tagline,
     brandIdentity: finalIdentity,
     whatWeDo: finalWhatWeDo,
+    products,
     brandVoice,
     targetAudience,
     contentRestrictions,
     promptBlock: sections.join('\n'),
   };
+}
+
+/**
+ * Matches @ProductName mentions in a user prompt (case-insensitive) against
+ * the workspace's saved Businesses & Products and returns a dedicated context block.
+ */
+export function resolveMentionedProductsBlock(
+  promptText: string,
+  products: BrandProductItem[]
+): string {
+  if (!promptText || !Array.isArray(products) || products.length === 0) return '';
+  const lowerPrompt = promptText.toLowerCase();
+  const matched = products.filter((p) => {
+    const title = (p.title || '').trim();
+    if (!title) return false;
+    return lowerPrompt.includes(`@${title.toLowerCase()}`);
+  });
+  if (matched.length === 0) return '';
+
+  const lines = matched.map(
+    (p) => `- ${p.title.trim()}: ${(p.description || '').trim() || 'No description provided.'}`
+  );
+  return [
+    '=== REFERENCED BUSINESSES / PRODUCTS (FROM @MENTIONS) ===',
+    'The user explicitly referenced the following businesses/products with @mentions. Tailor the generated content accurately to them:',
+    ...lines,
+    '=== END REFERENCED BUSINESSES / PRODUCTS ===',
+  ].join('\n');
 }
 
 export interface CompactBrandBriefResult {

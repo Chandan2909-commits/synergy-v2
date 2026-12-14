@@ -284,11 +284,18 @@ export async function resolveBusinessRecord(businessId?: string | null) {
   return businesses[0];
 }
 
+export interface BrandProductItem {
+  id: string;
+  title: string;
+  description: string;
+}
+
 export interface BrandKitPayload {
   brandName?: string;
   tagline?: string;
   brandIdentity?: string;
   whatWeDo?: string;
+  products?: BrandProductItem[];
   websiteUrl?: string;
   iconUrl?: string;
   logoUrl?: string;
@@ -357,7 +364,9 @@ export async function upsertBrandKitData(
 
   if (
     payload.brandKit &&
-    (payload.brandKit.brandIdentity !== undefined || payload.brandKit.whatWeDo !== undefined)
+    (payload.brandKit.brandIdentity !== undefined ||
+      payload.brandKit.whatWeDo !== undefined ||
+      Array.isArray(payload.brandKit.products))
   ) {
     try {
       if (payload.brandKit.brandIdentity !== undefined) {
@@ -371,6 +380,16 @@ export async function upsertBrandKitData(
         await prisma.$executeRawUnsafe(
           `UPDATE "BrandKit" SET "whatWeDo" = $1 WHERE "businessId" = $2`,
           String(payload.brandKit.whatWeDo),
+          biz.id
+        );
+      }
+      if (Array.isArray(payload.brandKit.products)) {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE "BrandKit" ADD COLUMN IF NOT EXISTS "productsJson" TEXT DEFAULT '[]'`
+        );
+        await prisma.$executeRawUnsafe(
+          `UPDATE "BrandKit" SET "productsJson" = $1 WHERE "businessId" = $2`,
+          JSON.stringify(payload.brandKit.products),
           biz.id
         );
       }

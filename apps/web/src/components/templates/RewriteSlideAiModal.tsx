@@ -145,7 +145,63 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   const [action, setAction] = useState<RewriteActionMode>('text_only');
   const [tone, setTone] = useState<RewriteTonePreset>('business');
   const [length, setLength] = useState<RewriteLengthPreset>('standard');
+  const [products, setProducts] = useState<Array<{ id: string; title: string; description: string }>>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    try {
+      const bizId = localStorage.getItem('synergy_active_biz_id') || 'biz-crosstech';
+      const raw = localStorage.getItem(`synergy_brandkit_${bizId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.products)) {
+          setProducts(parsed.products.filter((p: any) => p?.title));
+          return;
+        }
+      }
+      setProducts([]);
+    } catch {
+      setProducts([]);
+    }
+  }, [isOpen]);
+
+  const matchingProducts = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return products.filter((p) => p.title.toLowerCase().includes(q));
+  }, [mentionQuery, products]);
+
+  const handlePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setPrompt(val);
+    const cursor = e.target.selectionStart ?? val.length;
+    const beforeCursor = val.slice(0, cursor);
+    const match = beforeCursor.match(/@([^\s@]*)$/);
+    setMentionQuery(match ? match[1] : null);
+  };
+
+  const insertProductMention = (title: string) => {
+    const el = promptRef.current;
+    if (mentionQuery !== null && el) {
+      const cursor = el.selectionStart ?? prompt.length;
+      const beforeCursor = prompt.slice(0, cursor);
+      const afterCursor = prompt.slice(cursor);
+      const replacedBefore = beforeCursor.replace(/@([^\s@]*)$/, `@${title} `);
+      setPrompt(replacedBefore + afterCursor);
+      setMentionQuery(null);
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(replacedBefore.length, replacedBefore.length);
+      }, 0);
+      return;
+    }
+    const separator = prompt && !prompt.endsWith(' ') && !prompt.endsWith('\n') ? ' ' : '';
+    setPrompt(`${prompt}${separator}@${title} `);
+    setMentionQuery(null);
+    setTimeout(() => promptRef.current?.focus(), 0);
+  };
 
   const configuredModels = useMemo<ConfiguredAiModelOption[]>(() => {
     const list: ConfiguredAiModelOption[] = [];
@@ -383,19 +439,62 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                 </div>
               )}
 
-              <div>
+              <div className="relative">
                 <textarea
                   ref={promptRef}
                   rows={4}
                   value={prompt}
                   disabled={isGenerating}
-                  onChange={(e) => setPrompt(e.target.value)}
+                  onChange={handlePromptChange}
                   placeholder={
                     promptPlaceholder ||
-                    "Describe what you want generated or rewritten for this slide (e.g., 'Turn this into a contrarian B2B hook about why manual ops kills SaaS margins, tailored to our services')..."
+                    "Describe what you want generated or rewritten for this slide (type @ to reference a saved Business/Product)..."
                   }
                   className="w-full p-3.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-neutral-900 focus:border-purple-600 focus:ring-2 focus:ring-purple-500/20 outline-none resize-y leading-relaxed"
                 />
+
+                {mentionQuery !== null && matchingProducts.length > 0 && (
+                  <div className="absolute left-0 right-0 z-20 mt-1 max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5 space-y-1">
+                    {matchingProducts.map((prod) => (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          insertProductMention(prod.title);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-purple-50 transition-colors flex flex-col gap-0.5"
+                      >
+                        <span className="text-xs font-bold text-purple-700">@{prod.title}</span>
+                        {prod.description && (
+                          <span className="text-[11px] text-slate-500 line-clamp-1">
+                            {prod.description}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {products.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">
+                      @Mention:
+                    </span>
+                    {products.map((prod) => (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        disabled={isGenerating}
+                        onClick={() => insertProductMention(prod.title)}
+                        title={prod.description || prod.title}
+                        className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
+                      >
+                        @{prod.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {showScopeSelector && totalSlides > 1 && (
