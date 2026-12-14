@@ -48,7 +48,7 @@ export default function SettingsPage() {
     }
   }, [currentOrganization?.name]);
 
-  const [activeTab, setActiveTab] = useState<'brand-kit' | 'org' | 'ai-keys' | 'social-keys' | 'security'>('brand-kit');
+  const [activeTab, setActiveTab] = useState<'brand-kit' | 'products' | 'org' | 'ai-keys' | 'social-keys' | 'security'>('brand-kit');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [testResult, setTestResult] = useState<{ platform: string; message: string } | null>(null);
 
@@ -298,6 +298,19 @@ export default function SettingsPage() {
             <li>
               <button
                 type="button"
+                onClick={() => setActiveTab('products')}
+                className={`settings-nav-btn ${activeTab === 'products' ? 'active' : ''}`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Building2 className="w-4 h-4" />
+                  <span>Products &amp; Businesses</span>
+                </div>
+                <span className="settings-nav-badge">{(brandKit.products || []).length}</span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
                 onClick={() => setActiveTab('social-keys')}
                 className={`settings-nav-btn ${activeTab === 'social-keys' ? 'active' : ''}`}
               >
@@ -519,99 +532,6 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* Businesses & Products (@mentionable in AI prompts) */}
-                <div className="pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="settings-label block">
-                      Businesses &amp; Products (Reference with <code className="text-blue-600 font-semibold">@Name</code> in AI)
-                    </label>
-                    <span className="text-[11px] font-medium text-slate-400">
-                      {(brandKit.products || []).length} saved
-                    </span>
-                  </div>
-                  <p className="text-[12px] text-slate-500 mb-3">
-                    Add your businesses, products, or services here. Typing <code className="text-slate-700 font-semibold">@Title</code> in any AI prompt automatically injects its description.
-                  </p>
-
-                  {(brandKit.products || []).length > 0 && (
-                    <div className="space-y-2 mb-3">
-                      {(brandKit.products || []).map((prod) => (
-                        <div
-                          key={prod.id}
-                          className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[12px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                                @{prod.title}
-                              </span>
-                            </div>
-                            <p className="text-[12px] text-slate-600 mt-1.5 whitespace-pre-wrap">
-                              {prod.description}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setBrandKit((prev) => ({
-                                ...prev,
-                                products: (prev.products || []).filter((p) => p.id !== prod.id),
-                              }))
-                            }
-                            className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-white space-y-2.5">
-                    <input
-                      type="text"
-                      value={newProductTitle}
-                      onChange={(e) => setNewProductTitle(e.target.value)}
-                      placeholder="Business or Product Title (e.g. Uply, MindSpace)"
-                      className="settings-input"
-                    />
-                    <textarea
-                      rows={2}
-                      value={newProductDesc}
-                      onChange={(e) => setNewProductDesc(e.target.value)}
-                      placeholder="Describe what this business/product does, who it is for, and its key value..."
-                      className="settings-input min-h-[64px] resize-y"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const title = newProductTitle.trim();
-                          const description = newProductDesc.trim();
-                          if (!title) return;
-                          setBrandKit((prev) => ({
-                            ...prev,
-                            products: [
-                              ...(prev.products || []),
-                              {
-                                id: `prod-${Date.now()}`,
-                                title,
-                                description,
-                              },
-                            ],
-                          }));
-                          setNewProductTitle('');
-                          setNewProductDesc('');
-                        }}
-                        disabled={!newProductTitle.trim()}
-                        className="px-3.5 py-1.5 rounded-lg text-[12px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      >
-                        + Add Business / Product
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
                 {/* Hex Colors Row */}
                 <div>
                   <label className="settings-label block mb-2">Core Color Palette</label>
@@ -699,6 +619,118 @@ export default function SettingsPage() {
           )}
 
           {/* TAB 2: SOCIAL INTEGRATION CREDENTIALS */}
+          {activeTab === 'products' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Products &amp; Businesses
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Add your businesses, products, or services here. Reference any of them with{' '}
+                  <code className="text-blue-600 font-semibold">@Title</code> inside AI prompts to inject its context automatically.
+                </p>
+              </div>
+
+              <div className="settings-card space-y-5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Saved Businesses &amp; Products ({(brandKit.products || []).length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    className="btn-primary text-xs px-4 py-2"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+
+                {(brandKit.products || []).length > 0 ? (
+                  <div className="space-y-2.5">
+                    {(brandKit.products || []).map((prod) => (
+                      <div
+                        key={prod.id}
+                        className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[12px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
+                              @{prod.title}
+                            </span>
+                          </div>
+                          <p className="text-[12px] text-slate-600 mt-2 whitespace-pre-wrap leading-relaxed">
+                            {prod.description || 'No description provided.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBrandKit((prev) => ({
+                              ...prev,
+                              products: (prev.products || []).filter((p) => p.id !== prod.id),
+                            }))
+                          }
+                          className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 px-2.5 py-1 rounded-lg hover:bg-rose-50 transition-colors shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/40 text-center text-xs text-slate-500">
+                    No businesses or products added yet. Add one below to start referencing it with <code className="font-semibold text-slate-700">@Title</code>.
+                  </div>
+                )}
+
+                <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-white space-y-3">
+                  <div className="text-xs font-bold text-slate-800">Add New Business / Product</div>
+                  <input
+                    type="text"
+                    value={newProductTitle}
+                    onChange={(e) => setNewProductTitle(e.target.value)}
+                    placeholder="Title (e.g. Uply, MindSpace)"
+                    className="settings-input"
+                  />
+                  <textarea
+                    rows={3}
+                    value={newProductDesc}
+                    onChange={(e) => setNewProductDesc(e.target.value)}
+                    placeholder="Describe what this business/product does, who it is for, and its key value..."
+                    className="settings-input min-h-[76px] resize-y"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const title = newProductTitle.trim();
+                        const description = newProductDesc.trim();
+                        if (!title) return;
+                        setBrandKit((prev) => ({
+                          ...prev,
+                          products: [
+                            ...(prev.products || []),
+                            {
+                              id: `prod-${Date.now()}`,
+                              title,
+                              description,
+                            },
+                          ],
+                        }));
+                        setNewProductTitle('');
+                        setNewProductDesc('');
+                      }}
+                      disabled={!newProductTitle.trim()}
+                      className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      + Add Business / Product
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'social-keys' && (
             <div className="space-y-6 animate-fade-in">
               <div className="border-b border-border pb-3 flex items-center justify-between">
