@@ -179,6 +179,7 @@ export default function ThreadsXPage() {
     prompt: string;
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
+    inspirationImage?: string;
   }) => {
     setIsGeneratingAi(true);
     setTopbarLoading(true);
@@ -202,6 +203,7 @@ export default function ThreadsXPage() {
           platformTarget: channelScope,
           tone: params.tone,
           length: params.length,
+          inspirationImage: params.inspirationImage,
           brandKit,
           aiConfig: {
             provider: params.provider,

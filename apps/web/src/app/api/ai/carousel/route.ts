@@ -42,10 +42,13 @@ async function callConfiguredLLM(
   systemPrompt: string,
   userPrompt: string,
   aiConfig?: AiConfigPayload,
-  options?: { jsonMode?: boolean; maxTokens?: number }
+  options?: { jsonMode?: boolean; maxTokens?: number; imageDataUrl?: string }
 ): Promise<{ text: string; providerLabel: string; errors?: string[] } | { text: null; providerLabel: null; errors: string[] }> {
   const jsonMode = options?.jsonMode ?? true;
   const maxTokens = options?.maxTokens ?? 3000;
+  const imageDataUrl = options?.imageDataUrl;
+  const imageMatch = imageDataUrl?.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  const parsedImage = imageMatch ? { mimeType: imageMatch[1], base64Data: imageMatch[2] } : null;
   const globalKeys = aiConfig?.globalKeys || {};
   const errors: string[] = [];
 
@@ -134,7 +137,22 @@ async function callConfiguredLLM(
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               system_instruction: { parts: [{ text: systemPrompt }] },
-              contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+              contents: [
+                {
+                  role: 'user',
+                  parts: parsedImage
+                    ? [
+                        { text: userPrompt },
+                        {
+                          inlineData: {
+                            mimeType: parsedImage.mimeType,
+                            data: parsedImage.base64Data,
+                          },
+                        },
+                      ]
+                    : [{ text: userPrompt }],
+                },
+              ],
               generationConfig: {
                 temperature: 0.75,
                 maxOutputTokens: maxTokens,
@@ -178,7 +196,15 @@ async function callConfiguredLLM(
             model,
             messages: [
               { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
+              {
+                role: 'user',
+                content: parsedImage
+                  ? [
+                      { type: 'text', text: userPrompt },
+                      { type: 'image_url', image_url: { url: imageDataUrl } },
+                    ]
+                  : userPrompt,
+              },
             ],
             temperature: 0.75,
             max_tokens: maxTokens,
@@ -209,7 +235,24 @@ async function callConfiguredLLM(
             model,
             max_tokens: maxTokens,
             system: systemPrompt,
-            messages: [{ role: 'user', content: userPrompt }],
+            messages: [
+              {
+                role: 'user',
+                content: parsedImage
+                  ? [
+                      {
+                        type: 'image',
+                        source: {
+                          type: 'base64',
+                          media_type: parsedImage.mimeType,
+                          data: parsedImage.base64Data,
+                        },
+                      },
+                      { type: 'text', text: userPrompt },
+                    ]
+                  : userPrompt,
+              },
+            ],
           }),
         });
         if (res.ok) {
@@ -470,6 +513,7 @@ export async function POST(req: Request) {
       currentSlide = {},
       rewriteAction = 'text_only',
       instruction = '',
+      inspirationImage,
       lockDesign = false,
       currentHtml = '',
       canvasWidth = 360,
@@ -556,7 +600,9 @@ CRITICAL RULES:
 
       const userPrompt = `Content Objective:\n"""\n${prompt}\n"""\n\nGenerate exactly ${slideCount} slides.`;
 
-      const llmRes = await callConfiguredLLM(systemPrompt, userPrompt, mergedAiConfig);
+      const llmRes = await callConfiguredLLM(systemPrompt, userPrompt, mergedAiConfig, {
+        imageDataUrl: inspirationImage,
+      });
       if (llmRes.text) {
         try {
           const parsed = extractJsonObject(llmRes.text);
@@ -644,7 +690,9 @@ CRITICAL RULES:
 
         const textUserPrompt = `User Request / Prompt:\n"""\n${prompt}\n"""\n\nTarget Slide ${slideIndex + 1} of ${totalSlides}.\nCurrent Slide Fields:\n- Tag: ${currentSlide.tag || ''}\n- Stat: ${currentSlide.stat || ''}\n- Headline: ${currentSlide.headline || ''}\n- Body: ${currentSlide.body || ''}\n- Footer Left: ${currentSlide.footerText || ''}\n- Footer Right: ${currentSlide.footerBadge || ''}\n${instruction && instruction !== prompt ? `Additional Instruction: "${instruction}"` : ''}\nTone: ${tone}, Length: ${length}. Refer strictly to the Brand Identity above and execute the user's request cleanly.`;
 
-        const llmTextRes = await callConfiguredLLM(textSystemPrompt, textUserPrompt, mergedAiConfig);
+        const llmTextRes = await callConfiguredLLM(textSystemPrompt, textUserPrompt, mergedAiConfig, {
+          imageDataUrl: inspirationImage,
+        });
         if (llmTextRes.text) {
           try {
             const parsed = extractJsonObject(llmTextRes.text);
@@ -796,6 +844,7 @@ CRITICAL RULES:
       const llmTextRes = await callConfiguredLLM(sysPrompt, usrPrompt, mergedAiConfig, {
         jsonMode: true,
         maxTokens: 700,
+        imageDataUrl: inspirationImage,
       });
 
       if (!llmTextRes.text) {

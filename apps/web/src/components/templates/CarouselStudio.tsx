@@ -669,6 +669,7 @@ export function CarouselStudio({
     action: RewriteActionMode;
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
+    inspirationImage?: string;
   }) => {
     const trimmed = params.prompt.trim() || currentSlide.headline;
     const effectiveAction: RewriteActionMode = params.action;
@@ -709,6 +710,7 @@ export function CarouselStudio({
             brandKit,
             tone: params.tone,
             length: params.length,
+            inspirationImage: params.inspirationImage,
             aiConfig: mergedAiConfig,
           }),
         });
@@ -769,6 +771,7 @@ export function CarouselStudio({
           rewriteAction: effectiveAction,
           tone: params.tone,
           length: params.length,
+          inspirationImage: params.inspirationImage,
           instruction: trimmed,
           lockDesign: false,
           currentHtml: activeRawHtml,

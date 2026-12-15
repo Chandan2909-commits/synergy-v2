@@ -546,6 +546,18 @@ export function compileTemplateWithVariables(
     return escapeHtml(rawVal);
   });
 
+  // 3. Inject non-destructive anti-overlap & text-wrapping safety rules into <style>
+  if (output.includes('</style>') && !output.includes('/* synergy-anti-overlap */')) {
+    const safetyCss = `
+/* synergy-anti-overlap */
+* { box-sizing: border-box; }
+h1, h2, h3, h4, p, span, div { overflow-wrap: break-word; word-wrap: break-word; }
+.card, .slide-card, [class*="card"] { overflow: hidden; }
+h1, h2, .headline, .body, .stat, .tag { max-width: 100%; position: relative; z-index: 2; }
+`;
+    output = output.replace('</style>', `${safetyCss}</style>`);
+  }
+
   return output;
 }
 

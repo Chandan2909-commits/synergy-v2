@@ -65,6 +65,7 @@ interface RewriteSlideAiModalProps {
     action: RewriteActionMode;
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
+    inspirationImage?: string;
   }) => Promise<void>;
 }
 
@@ -147,7 +148,9 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   const [length, setLength] = useState<RewriteLengthPreset>('standard');
   const [products, setProducts] = useState<Array<{ id: string; title: string; description: string }>>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [inspirationImage, setInspirationImage] = useState<string | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
@@ -286,18 +289,23 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (!selectedModel || !prompt.trim() || isGenerating) return;
+    if (!selectedModel || (!prompt.trim() && !inspirationImage) || isGenerating) return;
+    const effectivePrompt =
+      prompt.trim() ||
+      'Analyze the attached inspiration image and adapt its core message, structure, and hook to our brand.';
     await onExecuteRewrite({
       provider: selectedModel.provider,
       model: selectedModel.model,
       apiKey: selectedModel.apiKey,
       systemInstructions: selectedModel.systemInstructions,
-      prompt: prompt.trim(),
+      prompt: effectivePrompt,
       scope: showScopeSelector ? scope : 'single_slide',
       action: scope === 'entire_carousel' ? 'text_only' : action,
       tone,
       length,
+      inspirationImage: inspirationImage || undefined,
     });
+    setInspirationImage(null);
   };
 
   return (
@@ -495,6 +503,56 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                     ))}
                   </div>
                 )}
+
+                {/* Inspiration Image Upload (in-memory only, never stored) */}
+                <div className="mt-2.5 flex items-center gap-2.5 flex-wrap">
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setInspirationImage(reader.result);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    + Attach Inspiration Image
+                  </button>
+                  {inspirationImage && (
+                    <div className="flex items-center gap-2 px-2 py-1 rounded-lg border border-purple-200 bg-purple-50/60">
+                      <img
+                        src={inspirationImage}
+                        alt="Inspiration preview"
+                        className="w-7 h-7 rounded object-cover border border-purple-200"
+                      />
+                      <span className="text-[11px] font-medium text-purple-800">
+                        Image attached
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isGenerating}
+                        onClick={() => setInspirationImage(null)}
+                        className="text-[11px] font-bold text-rose-600 hover:text-rose-700 px-1"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {showScopeSelector && totalSlides > 1 && (
@@ -615,7 +673,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
             </button>
             <button
               type="button"
-              disabled={!selectedModel || !prompt.trim() || isGenerating}
+              disabled={!selectedModel || (!prompt.trim() && !inspirationImage) || isGenerating}
               onClick={handleSubmit}
               className="btn btn-primary text-xs px-4 py-2 flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-md disabled:opacity-40"
             >
