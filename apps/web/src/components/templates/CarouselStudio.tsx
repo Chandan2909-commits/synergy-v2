@@ -670,6 +670,7 @@ export function CarouselStudio({
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
     inspirationImage?: string;
+    slideCount?: number;
   }) => {
     const trimmed = params.prompt.trim() || currentSlide.headline;
     const effectiveAction: RewriteActionMode = params.action;
@@ -705,7 +706,7 @@ export function CarouselStudio({
             mode: 'generate_carousel',
             businessId: bizId,
             prompt: trimmed,
-            slideCount: templateSlides.length || 3,
+            slideCount: params.slideCount || templateSlides.length || 3,
             platforms: defaultPlatforms || ['instagram', 'linkedin'],
             brandKit,
             tone: params.tone,

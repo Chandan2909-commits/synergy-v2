@@ -66,6 +66,7 @@ interface RewriteSlideAiModalProps {
     tone: RewriteTonePreset;
     length: RewriteLengthPreset;
     inspirationImage?: string;
+    slideCount?: number;
   }) => Promise<void>;
 }
 
@@ -149,11 +150,13 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
   const [products, setProducts] = useState<Array<{ id: string; title: string; description: string }>>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [inspirationImage, setInspirationImage] = useState<string | null>(null);
+  const [targetSlideCount, setTargetSlideCount] = useState<number>(totalSlides || 3);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
+    setTargetSlideCount(Math.max(2, Math.min(10, totalSlides || 3)));
     try {
       const bizId = localStorage.getItem('synergy_active_biz_id') || 'biz-crosstech';
       const raw = localStorage.getItem(`synergy_brandkit_${bizId}`);
@@ -304,6 +307,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
       tone,
       length,
       inspirationImage: inspirationImage || undefined,
+      slideCount: scope === 'entire_carousel' ? targetSlideCount : undefined,
     });
     setInspirationImage(null);
   };
@@ -583,9 +587,37 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      Entire Carousel ({totalSlides} Slides)
+                      Entire Carousel ({targetSlideCount} Slides)
                     </button>
                   </div>
+                  {scope === 'entire_carousel' && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-purple-50/70 border border-purple-200">
+                      <span className="text-xs font-semibold text-purple-900">
+                        Number of Slides to Generate
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isGenerating || targetSlideCount <= 2}
+                          onClick={() => setTargetSlideCount((c) => Math.max(2, c - 1))}
+                          className="w-7 h-7 rounded-lg bg-white border border-purple-200 text-purple-800 font-bold text-sm hover:bg-purple-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          -
+                        </button>
+                        <span className="w-16 text-center text-xs font-bold text-purple-950">
+                          {targetSlideCount} Slides
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isGenerating || targetSlideCount >= 10}
+                          onClick={() => setTargetSlideCount((c) => Math.min(10, c + 1))}
+                          className="w-7 h-7 rounded-lg bg-white border border-purple-200 text-purple-800 font-bold text-sm hover:bg-purple-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
