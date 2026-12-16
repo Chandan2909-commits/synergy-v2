@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   BarChart3,
@@ -12,6 +12,12 @@ import {
   Share2,
   Calendar,
   Sparkles,
+  RefreshCw,
+  Instagram,
+  AtSign,
+  Facebook,
+  Twitter,
+  ExternalLink,
 } from 'lucide-react';
 import { SignatureHeroCard } from '@/components/hero/SignatureHeroCard';
 import {
@@ -25,31 +31,128 @@ export default function AnalyticsPage() {
   const { getCurrentBusiness } = useWorkspaceStore();
   const business = getCurrentBusiness();
 
+  const [selectedPlatform, setSelectedPlatform] = useState<'instagram' | 'threads' | 'facebook' | 'x'>('instagram');
+  const [connectedPlatforms, setConnectedPlatforms] = useState<Array<{ id: 'instagram' | 'threads' | 'facebook' | 'x'; label: string; connected: boolean }>>([
+    { id: 'instagram', label: 'Instagram', connected: false },
+    { id: 'threads', label: 'Threads', connected: false },
+    { id: 'facebook', label: 'Facebook', connected: false },
+    { id: 'x', label: 'X (Twitter)', connected: false },
+  ]);
+  const [summary, setSummary] = useState({ views: 0, likes: 0, comments: 0, shares: 0, followers: 0, postsCount: 0 });
+  const [profile, setProfile] = useState<{ name: string; username?: string; followers?: number } | null>(null);
+  const [livePosts, setLivePosts] = useState<Array<{ id: string; caption: string; timestamp: string; permalink?: string; views: number; likes: number; comments: number; shares: number }>>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  const loadSocialAnalytics = async (platformOverride?: 'instagram' | 'threads' | 'facebook' | 'x') => {
+    const plat = platformOverride || selectedPlatform;
+    setIsLoading(true);
+    setApiError(null);
+    try {
+      const bizParam = business?.id ? `businessId=${encodeURIComponent(business.id)}&` : '';
+      const res = await fetch(`/api/analytics/social?${bizParam}platform=${plat}`);
+      const data = await res.json();
+      if (data.connectedPlatforms) setConnectedPlatforms(data.connectedPlatforms);
+      if (data.activePlatform && !platformOverride) setSelectedPlatform(data.activePlatform);
+      if (data.summary) setSummary(data.summary);
+      setProfile(data.profile || null);
+      setLivePosts(Array.isArray(data.posts) ? data.posts : []);
+      if (data.error) setApiError(data.error);
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to fetch social analytics.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSocialAnalytics();
+  }, [business?.id]);
+
   const metrics = [
-    { label: 'Total Reach', value: '0', change: '0.0%', icon: Eye },
-    { label: 'Follower Growth', value: '0', change: '0.0%', icon: Users },
-    { label: 'Total Interactions', value: '0', change: '0.0%', icon: Heart },
-    { label: 'Comments & Mentions', value: '0', change: '0.0%', icon: MessageSquare },
+    { label: 'Total Views', value: summary.views.toLocaleString(), change: `${summary.postsCount} posts`, icon: Eye },
+    { label: 'Followers', value: summary.followers.toLocaleString(), change: profile?.username || 'Account', icon: Users },
+    { label: 'Total Likes', value: summary.likes.toLocaleString(), change: 'Live', icon: Heart },
+    { label: 'Comments & Replies', value: summary.comments.toLocaleString(), change: `${summary.shares} shares`, icon: MessageSquare },
   ];
 
-  const topPosts: Array<{
-    title: string;
-    platform: string;
-    impressions: string;
-    engagement: string;
-    shares: string;
-  }> = [];
+  const topPosts = livePosts.map((p) => ({
+    id: p.id,
+    title: p.caption,
+    platform: selectedPlatform.toUpperCase(),
+    impressions: p.views.toLocaleString(),
+    engagement: `${p.likes} likes · ${p.comments} comments`,
+    shares: p.shares.toLocaleString(),
+    permalink: p.permalink,
+  }));
 
   return (
     <div className="animate-page-enter space-y-5">
       <SignatureHeroCard
         tagBadge={`${business?.name || 'CrossTech'} • Performance Intelligence`}
         title="Cross-Platform Analytics & Audience Telemetry"
-        description="Unified metrics across connected social platforms. Historical engagement snapshots, reach attribution, and AI content performance ranking."
+        description="Unified metrics across connected social platforms. Select a connected social channel below to inspect live views, likes, comments, and shares."
       />
 
+      {/* Connected Social Channels Selector */}
+      <div className="bg-white border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {connectedPlatforms.map((plat) => {
+            const isSelected = selectedPlatform === plat.id;
+            const IconComp =
+              plat.id === 'instagram'
+                ? Instagram
+                : plat.id === 'threads'
+                  ? AtSign
+                  : plat.id === 'facebook'
+                    ? Facebook
+                    : Twitter;
+            return (
+              <button
+                key={plat.id}
+                type="button"
+                onClick={() => {
+                  setSelectedPlatform(plat.id);
+                  loadSocialAnalytics(plat.id);
+                }}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                  isSelected
+                    ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <IconComp className="w-4 h-4" />
+                <span>{plat.label}</span>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    plat.connected ? 'bg-emerald-500' : 'bg-slate-300'
+                  }`}
+                  title={plat.connected ? 'Connected' : 'Not Connected'}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => loadSocialAnalytics(selectedPlatform)}
+          disabled={isLoading}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          <span>{isLoading ? 'Fetching...' : 'Refresh Metrics'}</span>
+        </button>
+      </div>
+
+      {apiError && (
+        <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-xs font-medium text-amber-800">
+          {apiError}
+        </div>
+      )}
+
       {/* 4 Metric Cards */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {metrics.map((m) => {
           const Icon = m.icon;
           return (
