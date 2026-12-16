@@ -23,7 +23,7 @@ export async function GET(req: Request) {
 
     const diskPosts = getScheduledPosts();
     const dbPosts = await getScheduledPostsFromSupabase(businessId);
-    const dbMap = new Map(dbPosts.map((p: any) => [p.id, p]));
+    const dbMap = new Map<string, any>(dbPosts.map((p: any) => [p.id, p]));
 
     // Backfill any local disk scheduled posts missing from Supabase, or sync newer runner statuses
     for (const dp of diskPosts) {
