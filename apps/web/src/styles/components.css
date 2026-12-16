@@ -353,6 +353,17 @@
   margin-bottom: 24px;
 }
 
+@media (max-width: 768px) {
+  .settings-content-pane {
+    padding: 16px 12px;
+  }
+  .settings-card {
+    padding: 16px 14px;
+    border-radius: 10px;
+    margin-bottom: 16px;
+  }
+}
+
 /* ============================================================
    SETTINGS & FORM CONTROLS (CRISP VISIBLE BORDERS & CONTRAST)
    ============================================================ */
