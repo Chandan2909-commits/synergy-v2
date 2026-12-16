@@ -115,15 +115,23 @@ export async function GET(req: Request) {
               let views = 0;
               try {
                 const insRes = await fetch(
-                  `https://graph.facebook.com/v20.0/${m.id}/insights?metric=views,reach&access_token=${encodeURIComponent(token)}`
+                  `https://graph.facebook.com/v20.0/${m.id}/insights?metric=impressions,reach&access_token=${encodeURIComponent(token)}`
                 );
                 const insData = await insRes.json();
                 if (insRes.ok && Array.isArray(insData.data)) {
-                  const viewsMetric = insData.data.find((d: any) => d.name === 'views');
+                  const impMetric = insData.data.find((d: any) => d.name === 'impressions');
                   const reachMetric = insData.data.find((d: any) => d.name === 'reach');
                   views = Number(
-                    viewsMetric?.values?.[0]?.value ?? reachMetric?.values?.[0]?.value ?? 0
+                    impMetric?.values?.[0]?.value ?? reachMetric?.values?.[0]?.value ?? 0
                   );
+                } else {
+                  const reachRes = await fetch(
+                    `https://graph.facebook.com/v20.0/${m.id}/insights?metric=reach&access_token=${encodeURIComponent(token)}`
+                  );
+                  const reachData = await reachRes.json();
+                  if (reachRes.ok && Array.isArray(reachData.data)) {
+                    views = Number(reachData.data[0]?.values?.[0]?.value ?? 0);
+                  }
                 }
               } catch {}
               return {
