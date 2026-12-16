@@ -49,6 +49,7 @@ export default function SettingsPage() {
   }, [currentOrganization?.name]);
 
   const [activeTab, setActiveTab] = useState<'brand-kit' | 'products' | 'org' | 'ai-keys' | 'social-keys' | 'security'>('brand-kit');
+  const [mobileSettingsMenuOpen, setMobileSettingsMenuOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [testResult, setTestResult] = useState<{ platform: string; message: string } | null>(null);
 
@@ -278,9 +279,38 @@ export default function SettingsPage() {
       )}
 
       {/* 2-Pane Nested Settings Container (master_design.md Section 9) */}
-      <div className="settings-container">
-        {/* Left Sub-navigation Sidebar (250px) */}
-        <aside className="settings-sidebar">
+      <div className="settings-container flex-col lg:flex-row">
+        {/* Mobile Settings Section Switcher (Hamburger) */}
+        <div className="lg:hidden flex items-center justify-between px-4 py-3 border-b border-border bg-slate-50/70">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            Settings:{' '}
+            {activeTab === 'brand-kit'
+              ? 'Brand Kit'
+              : activeTab === 'products'
+                ? 'Products & Businesses'
+                : activeTab === 'social-keys'
+                  ? 'Social Integrations'
+                  : activeTab === 'ai-keys'
+                    ? 'AI API Credentials'
+                    : activeTab === 'org'
+                      ? 'Organization'
+                      : 'Security & Audits'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileSettingsMenuOpen((v) => !v)}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            {mobileSettingsMenuOpen ? 'Close Menu' : '☰ Sections'}
+          </button>
+        </div>
+
+        {/* Left Sub-navigation Sidebar (250px on desktop, collapsible on mobile) */}
+        <aside
+          className={`settings-sidebar ${
+            mobileSettingsMenuOpen ? 'block w-full border-b border-border' : 'hidden'
+          } lg:block lg:w-[250px] shrink-0`}
+        >
           <ul className="settings-nav-list space-y-1">
             <li>
               <button
@@ -535,7 +565,7 @@ export default function SettingsPage() {
                 {/* Hex Colors Row */}
                 <div>
                   <label className="settings-label block mb-2">Core Color Palette</label>
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
                       { label: 'Primary (Onyx)', key: 'primaryColor' },
                       { label: 'Secondary (Light)', key: 'secondaryColor' },
