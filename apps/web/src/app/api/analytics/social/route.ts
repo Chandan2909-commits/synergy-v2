@@ -115,12 +115,22 @@ export async function GET(req: Request) {
               let views = 0;
               try {
                 if (m.media_product_type === 'REELS' || m.media_type === 'VIDEO') {
-                  const reelRes = await fetch(
-                    `https://graph.facebook.com/v20.0/${m.id}/insights?metric=plays&access_token=${encodeURIComponent(token)}`
+                  const vRes = await fetch(
+                    `https://graph.facebook.com/v20.0/${m.id}/insights?metric=views&access_token=${encodeURIComponent(token)}`
                   );
-                  const reelData = await reelRes.json();
-                  if (reelRes.ok && Array.isArray(reelData.data)) {
-                    views = Number(reelData.data[0]?.values?.[0]?.value ?? 0);
+                  const vData = await vRes.json();
+                  if (vRes.ok && Array.isArray(vData.data) && vData.data.length > 0) {
+                    views = Number(vData.data[0]?.values?.[0]?.value ?? 0);
+                  } else {
+                    const pRes = await fetch(
+                      `https://graph.facebook.com/v20.0/${m.id}/insights?metric=plays&access_token=${encodeURIComponent(token)}`
+                    );
+                    const pData = await pRes.json();
+                    if (pRes.ok && Array.isArray(pData.data) && pData.data.length > 0) {
+                      views = Number(pData.data[0]?.values?.[0]?.value ?? 0);
+                    } else if (!apiError && (vData.error?.message || pData.error?.message)) {
+                      apiError = `Instagram Insights: ${vData.error?.message || pData.error?.message}`;
+                    }
                   }
                 }
               } catch {}
