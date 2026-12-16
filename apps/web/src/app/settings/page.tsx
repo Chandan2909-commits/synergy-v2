@@ -341,19 +341,6 @@ export default function SettingsPage() {
             <li>
               <button
                 type="button"
-                onClick={() => setActiveTab('social-keys')}
-                className={`settings-nav-btn ${activeTab === 'social-keys' ? 'active' : ''}`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Share2 className="w-4 h-4" />
-                  <span>Social Integrations</span>
-                </div>
-                <span className="settings-nav-badge">3 Keys</span>
-              </button>
-            </li>
-            <li>
-              <button
-                type="button"
                 onClick={() => setActiveTab('ai-keys')}
                 className={`settings-nav-btn ${activeTab === 'ai-keys' ? 'active' : ''}`}
               >
