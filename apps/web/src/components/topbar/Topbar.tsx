@@ -173,18 +173,8 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
         </div>
       </div>
 
-      {/* Right: Notifications & User Profile Capsule */}
+      {/* Right: User Profile Capsule */}
       <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          aria-label="Notifications"
-          className="relative w-8 h-8 rounded-full bg-secondary border border-border flex items-center justify-center text-foreground hover:bg-slate-200 transition-colors"
-        >
-          <Bell className="w-3.5 h-3.5" />
-          <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-blue-600 text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white">
-            3
-          </span>
-        </button>
 
         <div className="flex items-center gap-2 py-1 px-3 bg-secondary border border-border rounded-pill">
           <div className="w-6 h-6 rounded-full bg-neutral-900 text-white flex items-center justify-center text-[10.5px] font-bold">
