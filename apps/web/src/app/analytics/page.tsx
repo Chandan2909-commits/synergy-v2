@@ -173,8 +173,8 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Chart + Donut Split */}
-      <div className="grid grid-cols-3 gap-5">
-        <div className="card p-5 col-span-2 space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="card p-5 lg:col-span-2 space-y-3">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div>
               <h3 className="font-heading font-bold text-base text-neutral-900">
@@ -184,25 +184,56 @@ export default function AnalyticsPage() {
                 Mathematical Cubic Bézier multi-curve comparison
               </p>
             </div>
-            <span className="text-[11px] font-medium text-slate-400 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
-              Baseline Ready
+            <span className="text-[11px] font-medium text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
+              {livePosts.length > 0 ? `${selectedPlatform.toUpperCase()} Live` : 'Baseline Ready'}
             </span>
           </div>
-          <DualBezierTrendChart />
+          <DualBezierTrendChart
+            series1={
+              livePosts.length > 0
+                ? livePosts.slice(0, 7).reverse().map((p) => p.views || p.likes * 10)
+                : [0, 0, 0, 0, 0, 0, 0]
+            }
+            series2={
+              livePosts.length > 0
+                ? livePosts.slice(0, 7).reverse().map((p) => p.likes + p.comments + p.shares)
+                : [0, 0, 0, 0, 0, 0, 0]
+            }
+            labels={
+              livePosts.length > 0
+                ? livePosts
+                    .slice(0, 7)
+                    .reverse()
+                    .map((p, i) =>
+                      p.timestamp
+                        ? new Date(p.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                        : `Post ${i + 1}`
+                    )
+                : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+            }
+          />
         </div>
 
         <div className="card p-5 space-y-3 flex flex-col justify-between">
           <div className="border-b border-border pb-3">
             <h3 className="font-heading font-bold text-base text-neutral-900">
-              Platform Share of Engagement
+              Engagement Breakdown
             </h3>
             <p className="text-xs text-muted">Distribution of audience interactions</p>
           </div>
           <div className="my-auto py-3 flex justify-center">
-            <SentimentDonutRing />
+            <SentimentDonutRing
+              data={[
+                { label: 'Likes', value: summary.likes, color: '#e1306c' },
+                { label: 'Comments', value: summary.comments, color: '#0a66c2' },
+                { label: 'Shares', value: summary.shares, color: '#111827' },
+              ]}
+            />
           </div>
-          <div className="pt-2 border-t border-border text-center text-xs text-slate-400">
-            Awaiting first social post interaction
+          <div className="pt-2 border-t border-border text-center text-xs text-slate-500">
+            {summary.likes + summary.comments + summary.shares > 0
+              ? `${(summary.likes + summary.comments + summary.shares).toLocaleString()} total interactions on ${selectedPlatform}`
+              : 'Awaiting first social post interaction'}
           </div>
         </div>
       </div>
