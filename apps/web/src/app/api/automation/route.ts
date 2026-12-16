@@ -93,7 +93,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       success: true,
       businessId: business.id,
-      workflows: workflows.map((wf) => {
+      workflows: workflows.map((wf: any) => {
         const cfg = parseTargetPlatformConfig(wf.targetPlatformsJson);
         return {
           id: wf.id,
