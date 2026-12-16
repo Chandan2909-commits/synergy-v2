@@ -66,11 +66,11 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
           </button>
         )}
         {/* Brand Mark */}
-        <Link href="/dashboard" className="flex items-center text-decoration-none group pr-1">
+        <Link href="/dashboard" className="flex items-center text-decoration-none group pr-1 shrink-0">
           <img
             src="/uplySynergy.png"
             alt="Synergy"
-            className="h-8 w-auto object-contain"
+            className="h-7 sm:h-8 w-auto object-contain shrink-0"
           />
         </Link>
 
