@@ -50,7 +50,8 @@ export default function TeamPage() {
           </span>
         </div>
 
-        <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto -mx-2 px-2">
+          <table className="w-full min-w-[560px] text-left text-xs whitespace-nowrap">
           <thead>
             <tr className="border-b border-border text-slate-400 font-bold uppercase text-[10px]">
               <th className="py-2.5">Member Name</th>
@@ -90,7 +91,8 @@ export default function TeamPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   );
