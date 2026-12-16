@@ -64,7 +64,6 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: 'Team & Roles', path: '/team', icon: Users },
       { label: 'Integrations', path: '/integrations', icon: Share2, badge: 'OAuth' },
-      { label: 'Media Library', path: '/media-library', icon: FolderOpen },
     ],
   },
   {
