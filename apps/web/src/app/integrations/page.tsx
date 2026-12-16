@@ -451,7 +451,7 @@ export default function IntegrationsPage() {
             1. INSTAGRAM / META CARD
            ============================================================ */}
         <div className="card p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-border pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
             <div className="flex items-center gap-3.5">
               <div className="w-11 h-11 rounded-xl bg-pink-50 border border-pink-200 flex items-center justify-center shadow-sm">
                 <Instagram className="w-6 h-6 text-pink-600" />
@@ -612,7 +612,7 @@ export default function IntegrationsPage() {
             2. LINKEDIN CARD
            ============================================================ */}
         <div className="card p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-border pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
             <div className="flex items-center gap-3.5">
               <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center shadow-sm">
                 <Linkedin className="w-6 h-6 text-blue-700" />
@@ -773,7 +773,7 @@ export default function IntegrationsPage() {
             3. X (TWITTER) CARD
            ============================================================ */}
         <div className="card p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-border pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
             <div className="flex items-center gap-3.5">
               <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-center shadow-sm">
                 <Twitter className="w-6 h-6 text-neutral-900" />
