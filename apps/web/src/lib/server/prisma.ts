@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+// @ts-ignore - Prisma client types may not be generated in isolated Vercel web builds
 import { PrismaClient } from '@prisma/client';
 
 /**
