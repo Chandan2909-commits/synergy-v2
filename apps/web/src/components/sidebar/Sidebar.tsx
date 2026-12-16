@@ -49,7 +49,6 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Intelligence',
     items: [
-      { label: 'AI Workforce', path: '/ai-workforce', icon: Bot, badge: '4 Active' },
       { label: 'Analytics', path: '/analytics', icon: BarChart3 },
     ],
   },
