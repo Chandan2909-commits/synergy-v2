@@ -108,21 +108,41 @@ export async function GET(req: Request) {
         );
         const mediaData = await mediaRes.json();
         if (mediaRes.ok && Array.isArray(mediaData.data)) {
-          for (const m of mediaData.data) {
-            const likes = Number(m.like_count || 0);
-            const comments = Number(m.comments_count || 0);
-            totalLikes += likes;
-            totalComments += comments;
-            posts.push({
-              id: m.id,
-              caption: (m.caption || 'Instagram Post').slice(0, 140),
-              timestamp: m.timestamp || '',
-              permalink: m.permalink,
-              views: 0,
-              likes,
-              comments,
-              shares: 0,
-            });
+          const enrichedIg = await Promise.all(
+            mediaData.data.map(async (m: any) => {
+              const likes = Number(m.like_count || 0);
+              const comments = Number(m.comments_count || 0);
+              let views = 0;
+              try {
+                const insRes = await fetch(
+                  `https://graph.facebook.com/v20.0/${m.id}/insights?metric=views,reach&access_token=${encodeURIComponent(token)}`
+                );
+                const insData = await insRes.json();
+                if (insRes.ok && Array.isArray(insData.data)) {
+                  const viewsMetric = insData.data.find((d: any) => d.name === 'views');
+                  const reachMetric = insData.data.find((d: any) => d.name === 'reach');
+                  views = Number(
+                    viewsMetric?.values?.[0]?.value ?? reachMetric?.values?.[0]?.value ?? 0
+                  );
+                }
+              } catch {}
+              return {
+                id: m.id,
+                caption: (m.caption || 'Instagram Post').slice(0, 140),
+                timestamp: m.timestamp || '',
+                permalink: m.permalink,
+                views,
+                likes,
+                comments,
+                shares: 0,
+              };
+            })
+          );
+          for (const item of enrichedIg) {
+            totalViews += item.views;
+            totalLikes += item.likes;
+            totalComments += item.comments;
+            posts.push(item);
           }
         }
       }
