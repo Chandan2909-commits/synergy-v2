@@ -85,7 +85,7 @@ export async function GET(req: Request) {
     }
 
     const targetOrgId = session?.organizationId || requestedOrgId || user.memberships[0].organizationId;
-    const membership = user.memberships.find((m) => m.organizationId === targetOrgId);
+    const membership = user.memberships.find((m: any) => m.organizationId === targetOrgId);
 
     if (!membership) {
       return NextResponse.json(
