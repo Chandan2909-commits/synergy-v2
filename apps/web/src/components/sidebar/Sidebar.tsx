@@ -83,7 +83,15 @@ export function Sidebar({
   onCloseMobile?: () => void;
 }) {
   const pathname = usePathname();
-  const { isSidebarCollapsed, toggleSidebar, setCommandPaletteOpen } = useWorkspaceStore();
+  const {
+    isSidebarCollapsed,
+    toggleSidebar,
+    setCommandPaletteOpen,
+    currentUser,
+    businesses,
+    currentBusinessId,
+  } = useWorkspaceStore();
+  const currentBusiness = businesses.find((b) => b.id === currentBusinessId) || businesses[0];
 
   const sidebarWidth = isSidebarCollapsed ? 'w-[64px]' : 'w-[224px]';
 
@@ -109,13 +117,9 @@ export function Sidebar({
         }`}
       >
         {!isSidebarCollapsed && (
-          <Link href="/dashboard" className="flex items-center pl-1 shrink-0">
-            <img
-              src="/uplySynergy.png"
-              alt="Synergy"
-              className="h-12 w-auto object-contain"
-            />
-          </Link>
+          <span className="font-heading font-extrabold text-[10px] text-slate-400 uppercase tracking-widest pl-2">
+            Navigation
+          </span>
         )}
         <button
           type="button"
@@ -130,6 +134,18 @@ export function Sidebar({
           )}
         </button>
       </div>
+
+      {/* Workspace & Role Pill */}
+      {!isSidebarCollapsed && (
+        <div className="mx-3 mb-2 px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-slate-800 truncate">
+            {currentBusiness?.name || 'Workspace'}
+          </span>
+          <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-neutral-900 text-white uppercase tracking-wider shrink-0">
+            {(currentUser?.role || 'super_admin').replace('_', ' ')}
+          </span>
+        </div>
+      )}
 
       {/* Navigation Sections */}
       <nav className="flex-1 px-2 pt-1 overflow-y-auto space-y-4">

@@ -65,99 +65,10 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
             <Menu className="w-5 h-5" />
           </button>
         )}
-        {/* Business Workspace Switcher */}
-
-        {/* Hairline Divider */}
-        <div className="w-px h-5 bg-border mx-1" />
-
-        {/* Business Workspace Switcher Pill Capsule */}
-        <div className="relative" ref={dropdownRef}>
-          <button
-            type="button"
-            id="workspace-switcher-btn"
-            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            className="flex items-center gap-2 py-1.5 px-3 bg-secondary border border-border rounded-pill cursor-pointer transition-colors hover:bg-slate-200"
-          >
-            <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center text-white text-[10px] font-bold">
-              {(currentBusiness?.name || 'S').charAt(0).toUpperCase()}
-            </div>
-            <span className="font-semibold text-[13px] text-foreground max-w-[140px] truncate">
-              {currentBusiness?.name || 'Select Business'}
-            </span>
-            <span
-              className="text-[10px] font-bold px-2 py-0.5 rounded-pill uppercase tracking-wider"
-              style={{
-                backgroundColor: roleBadgeStyle.bg,
-                color: roleBadgeStyle.text,
-                border: `1px solid ${roleBadgeStyle.border}`,
-              }}
-            >
-              {currentUser.role.replace('_', ' ')}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-muted transition-transform duration-150 ${
-                isDropdownOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          {/* Business Switcher Dropdown Menu */}
-          {isDropdownOpen && (
-            <div className="absolute top-[calc(100%+8px)] left-0 w-[280px] bg-white border border-border rounded-md shadow-xl p-2 z-[2000] animate-fade-in">
-              <div className="px-2.5 py-1.5 text-[11px] font-bold text-muted uppercase tracking-wider border-b border-border flex items-center justify-between">
-                <span>Managed Businesses</span>
-                <span className="font-mono text-[10px] bg-slate-100 px-1.5 py-0.5 rounded">
-                  {businesses.length}
-                </span>
-              </div>
-
-              <div className="max-h-[220px] overflow-y-auto py-1 space-y-1">
-                {businesses.map((biz) => {
-                  const isSelected = biz.id === currentBusinessId;
-                  return (
-                    <button
-                      key={biz.id}
-                      onClick={() => {
-                        switchBusiness(biz.id);
-                        setIsDropdownOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-sm text-left transition-colors text-[13px] ${
-                        isSelected
-                          ? 'bg-neutral-900 text-white font-semibold'
-                          : 'hover:bg-secondary text-neutral-800 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building2 className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-slate-400'}`} />
-                        <div className="truncate">
-                          <div className="truncate">{biz.name}</div>
-                          <div className={`text-[10px] ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
-                            {biz.industry}
-                          </div>
-                        </div>
-                      </div>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-white shrink-0 ml-2" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="pt-1.5 mt-1 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsDropdownOpen(false);
-                    setCreateBusinessModalOpen(true);
-                  }}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-pill bg-slate-100 hover:bg-slate-200 text-slate-800 text-[12px] font-bold transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add New Business</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Brand Mark */}
+        <Link href="/dashboard" className="flex items-center text-decoration-none shrink-0">
+          <img src="/uplySynergy.png" alt="Synergy" className="h-10 sm:h-11 w-auto object-contain shrink-0" />
+        </Link>
       </div>
 
       {/* Right: User Profile Capsule */}
