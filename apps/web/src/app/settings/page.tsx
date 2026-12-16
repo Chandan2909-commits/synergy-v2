@@ -418,7 +418,7 @@ export default function SettingsPage() {
                   <span className="text-[11px] font-normal text-slate-500">All fields are editable</span>
                 </h4>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label">Brand Name *</label>
                     <input
@@ -442,7 +442,7 @@ export default function SettingsPage() {
                 </div>
 
                 {/* Brand Icon and Logo Fields with Previews */}
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Brand Icon / Favicon / Symbol */}
                   <div>
                     <label className="settings-label flex items-center justify-between">
@@ -812,7 +812,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label">Meta App ID</label>
                     <input
@@ -845,7 +845,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label flex items-center justify-between">
                       <span>Meta App Secret</span>
@@ -931,7 +931,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label">Client ID</label>
                     <input
@@ -964,7 +964,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label flex items-center justify-between">
                       <span>Client Secret</span>
@@ -1050,7 +1050,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label">API Key / Consumer Key</label>
                     <input
@@ -1093,7 +1093,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label">OAuth 2.0 Client ID</label>
                     <input
@@ -1276,7 +1276,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="settings-card space-y-4">
-                <div className="settings-grid-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="settings-label">Organization Legal Name</label>
                     <input
