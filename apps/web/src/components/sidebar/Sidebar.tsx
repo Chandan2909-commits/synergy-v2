@@ -172,6 +172,27 @@ export function Sidebar({
           </div>
         ))}
       </nav>
+
+      {/* Bottom Command Palette (⌘K) Trigger */}
+      <div className="p-2 border-t border-border mt-auto bg-white">
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          className={`w-full flex items-center py-2 px-2.5 bg-slate-50 hover:bg-slate-100 border border-border rounded-sm text-xs text-slate-600 transition-colors ${
+            isSidebarCollapsed ? 'justify-center' : 'justify-between'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Command className="w-3.5 h-3.5 text-slate-500" />
+            {!isSidebarCollapsed && <span>Command Center</span>}
+          </div>
+          {!isSidebarCollapsed && (
+            <kbd className="bg-white border border-border rounded px-1.5 py-0.5 text-[10px] font-mono text-slate-500">
+              ⌘K
+            </kbd>
+          )}
+        </button>
+      </div>
       </aside>
     </>
   );

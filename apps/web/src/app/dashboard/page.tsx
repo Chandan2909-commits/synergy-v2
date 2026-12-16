@@ -136,15 +136,6 @@ export default function DashboardPage() {
             <span>Generate Content</span>
           </Link>
         }
-        secondaryAction={
-          <button
-            type="button"
-            onClick={() => setCommandPaletteOpen(true)}
-            className="btn-hero-secondary"
-          >
-            <span>Command Palette (⌘K)</span>
-          </button>
-        }
       />
 
       {/* 4-Column KPI Grid */}
