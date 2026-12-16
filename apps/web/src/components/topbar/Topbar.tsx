@@ -47,7 +47,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
   const roleBadgeStyle = roleColorMap[currentUser.role] || { bg: '#f4f5f7', text: '#374151', border: '#e5e7eb' };
 
   return (
-    <header className="h-[76px] sm:h-[88px] border border-border rounded-md mx-2 sm:mx-4 mt-3 flex items-center justify-between px-2.5 sm:px-4 sticky top-3 z-[1000] shadow-sm bg-white shrink-0 relative overflow-visible">
+    <header className="h-[104px] sm:h-[120px] border border-border rounded-md mx-2 sm:mx-4 mt-3 flex items-center justify-between px-2.5 sm:px-4 sticky top-3 z-[1000] shadow-sm bg-white shrink-0 relative overflow-visible">
       {/* Running Progress Loader Line */}
       <div className="absolute inset-0 rounded-md overflow-hidden pointer-events-none">
         <div id="topbar-loader-line" className={isTopbarLoading ? 'loading' : ''} />
@@ -67,7 +67,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
         )}
         {/* Brand Mark */}
         <Link href="/dashboard" className="flex items-center text-decoration-none shrink-0">
-          <img src="/uplySynergy.png" alt="Synergy" className="h-16 sm:h-20 w-auto object-contain shrink-0" />
+          <img src="/uplySynergy.png" alt="Synergy" className="h-24 sm:h-28 w-auto object-contain shrink-0" />
         </Link>
       </div>
 
