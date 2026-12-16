@@ -70,7 +70,12 @@ export default function AnalyticsPage() {
   }, [business?.id]);
 
   const metrics = [
-    { label: 'Total Views', value: summary.views.toLocaleString(), change: `${summary.postsCount} posts`, icon: Eye },
+    {
+      label: selectedPlatform === 'instagram' ? 'Reel Views' : 'Total Views',
+      value: summary.views.toLocaleString(),
+      change: `${summary.postsCount} posts`,
+      icon: Eye,
+    },
     { label: 'Followers', value: summary.followers.toLocaleString(), change: profile?.username || 'Account', icon: Users },
     { label: 'Total Likes', value: summary.likes.toLocaleString(), change: 'Live', icon: Heart },
     { label: 'Comments & Replies', value: summary.comments.toLocaleString(), change: `${summary.shares} shares`, icon: MessageSquare },

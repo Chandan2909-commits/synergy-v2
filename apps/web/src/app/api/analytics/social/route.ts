@@ -104,7 +104,7 @@ export async function GET(req: Request) {
           followers: Number(profData.followers_count || 0),
         };
         const mediaRes = await fetch(
-          `https://graph.facebook.com/v20.0/${profData.id}/media?fields=id,caption,media_type,timestamp,like_count,comments_count,permalink&limit=10&access_token=${encodeURIComponent(token)}`
+          `https://graph.facebook.com/v20.0/${profData.id}/media?fields=id,caption,media_type,media_product_type,timestamp,like_count,comments_count,permalink&limit=15&access_token=${encodeURIComponent(token)}`
         );
         const mediaData = await mediaRes.json();
         if (mediaRes.ok && Array.isArray(mediaData.data)) {
@@ -114,23 +114,13 @@ export async function GET(req: Request) {
               const comments = Number(m.comments_count || 0);
               let views = 0;
               try {
-                const insRes = await fetch(
-                  `https://graph.facebook.com/v20.0/${m.id}/insights?metric=impressions,reach&access_token=${encodeURIComponent(token)}`
-                );
-                const insData = await insRes.json();
-                if (insRes.ok && Array.isArray(insData.data)) {
-                  const impMetric = insData.data.find((d: any) => d.name === 'impressions');
-                  const reachMetric = insData.data.find((d: any) => d.name === 'reach');
-                  views = Number(
-                    impMetric?.values?.[0]?.value ?? reachMetric?.values?.[0]?.value ?? 0
+                if (m.media_product_type === 'REELS' || m.media_type === 'VIDEO') {
+                  const reelRes = await fetch(
+                    `https://graph.facebook.com/v20.0/${m.id}/insights?metric=plays&access_token=${encodeURIComponent(token)}`
                   );
-                } else {
-                  const reachRes = await fetch(
-                    `https://graph.facebook.com/v20.0/${m.id}/insights?metric=reach&access_token=${encodeURIComponent(token)}`
-                  );
-                  const reachData = await reachRes.json();
-                  if (reachRes.ok && Array.isArray(reachData.data)) {
-                    views = Number(reachData.data[0]?.values?.[0]?.value ?? 0);
+                  const reelData = await reelRes.json();
+                  if (reelRes.ok && Array.isArray(reelData.data)) {
+                    views = Number(reelData.data[0]?.values?.[0]?.value ?? 0);
                   }
                 }
               } catch {}
