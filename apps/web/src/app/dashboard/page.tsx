@@ -148,7 +148,7 @@ export default function DashboardPage() {
       />
 
       {/* 4-Column KPI Grid */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {kpis.map((kpi, idx) => {
           const Icon = kpi.icon;
           return (
@@ -173,8 +173,8 @@ export default function DashboardPage() {
       </div>
 
       {/* 2-Column Analytics & Conformance Row */}
-      <div className="grid grid-cols-3 gap-5">
-        <div className="col-span-2 card p-5 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="lg:col-span-2 card p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div>
               <h3 className="font-heading font-bold text-base text-neutral-900">
@@ -219,7 +219,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Second Row: Content Funnel + Upcoming Posts + AI Workforce Stream */}
-      <div className="grid grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
         {/* Content Pipeline Funnel */}
         <div className="card p-5 space-y-4">
           <div className="border-b border-border pb-3">
