@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import {
   Bot,
@@ -312,8 +313,8 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
     setInspirationImage(null);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-neutral-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+  const modalContent = (
+    <div className="fixed inset-0 z-[1200] bg-neutral-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
       <div className="bg-white w-full max-w-2xl rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
@@ -717,4 +718,7 @@ export const RewriteSlideAiModal: React.FC<RewriteSlideAiModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(modalContent, document.body);
 };
