@@ -109,9 +109,13 @@ export function Sidebar({
         }`}
       >
         {!isSidebarCollapsed && (
-          <span className="font-heading font-extrabold text-[10px] text-slate-400 uppercase tracking-widest pl-2">
-            Navigation
-          </span>
+          <Link href="/dashboard" className="flex items-center pl-1 shrink-0">
+            <img
+              src="/uplySynergy.png"
+              alt="Synergy"
+              className="h-12 w-auto object-contain"
+            />
+          </Link>
         )}
         <button
           type="button"

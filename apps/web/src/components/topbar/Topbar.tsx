@@ -65,14 +65,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
             <Menu className="w-5 h-5" />
           </button>
         )}
-        {/* Brand Mark */}
-        <Link href="/dashboard" className="flex items-center text-decoration-none group pr-1 shrink-0">
-          <img
-            src="/uplySynergy.png"
-            alt="Synergy"
-            className="h-7 sm:h-8 w-auto object-contain shrink-0"
-          />
-        </Link>
+        {/* Business Workspace Switcher */}
 
         {/* Hairline Divider */}
         <div className="w-px h-5 bg-border mx-1" />
