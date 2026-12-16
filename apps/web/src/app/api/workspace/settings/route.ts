@@ -92,7 +92,7 @@ export async function GET(req: Request) {
         null
       ),
       personas: storedPersonas,
-      defaultPersonas: dbPersonas.map((p) => ({
+      defaultPersonas: dbPersonas.map((p: any) => ({
         id: p.id,
         role: p.role,
         name: p.name,
