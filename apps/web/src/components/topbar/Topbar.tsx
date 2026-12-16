@@ -3,10 +3,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Layers, ChevronDown, Bell, LogOut, Plus, Check, Building2 } from 'lucide-react';
+import { Layers, ChevronDown, Bell, LogOut, Plus, Check, Building2, Menu } from 'lucide-react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 
-export function Topbar() {
+export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
   const router = useRouter();
   const {
     currentOrganization,
@@ -47,14 +47,24 @@ export function Topbar() {
   const roleBadgeStyle = roleColorMap[currentUser.role] || { bg: '#f4f5f7', text: '#374151', border: '#e5e7eb' };
 
   return (
-    <header className="h-[56px] border border-border rounded-md mx-4 mt-3 flex items-center justify-between px-4 sticky top-3 z-[1000] shadow-sm bg-white shrink-0 relative overflow-visible">
+    <header className="h-[56px] border border-border rounded-md mx-2 sm:mx-4 mt-3 flex items-center justify-between px-2.5 sm:px-4 sticky top-3 z-[1000] shadow-sm bg-white shrink-0 relative overflow-visible">
       {/* Running Progress Loader Line */}
       <div className="absolute inset-0 rounded-md overflow-hidden pointer-events-none">
         <div id="topbar-loader-line" className={isTopbarLoading ? 'loading' : ''} />
       </div>
 
-      {/* Left: Brand Logo & Business Workspace Switcher */}
-      <div className="flex items-center gap-3">
+      {/* Left: Mobile Menu + Brand Logo & Business Workspace Switcher */}
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        {onOpenMobileNav && (
+          <button
+            type="button"
+            onClick={onOpenMobileNav}
+            aria-label="Open navigation menu"
+            className="lg:hidden p-1.5 rounded-md text-neutral-700 hover:bg-neutral-100 transition-colors shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        )}
         {/* Brand Mark */}
         <Link href="/dashboard" className="flex items-center gap-2.5 text-decoration-none group pr-1">
           <div className="w-7 h-7 rounded-sm bg-neutral-900 flex items-center justify-center shadow-sm shrink-0">

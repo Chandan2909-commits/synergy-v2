@@ -13,10 +13,15 @@ export function FloatingIslandLayout({ children }: { children: React.ReactNode }
   const router = useRouter();
   const { isAuthenticated, hydrateWorkspace } = useWorkspaceStore();
   const [mounted, setMounted] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (mounted && isAuthenticated) {
@@ -48,17 +53,20 @@ export function FloatingIslandLayout({ children }: { children: React.ReactNode }
   return (
     <div className="flex flex-col h-screen w-screen bg-bg-app relative overflow-hidden select-none">
       {/* 1. Full-Width Sticky Floating Topbar */}
-      <Topbar />
+      <Topbar onOpenMobileNav={() => setMobileNavOpen(true)} />
 
       {/* 2. Main Body: Floating Sidebar + Scrollable View Canvas */}
       <div className="flex flex-1 relative min-h-0 overflow-hidden">
-        {/* Floating Left Sidebar */}
-        <Sidebar />
+        {/* Floating Left Sidebar (Desktop) + Slide-over Drawer (Mobile) */}
+        <Sidebar
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+        />
 
         {/* Dynamic Main View Content Canvas */}
         <main
           id="main-content"
-          className="flex-1 px-7 pt-4 pb-8 min-w-0 overflow-y-auto"
+          className="flex-1 px-3 sm:px-7 pt-4 pb-8 min-w-0 overflow-y-auto overflow-x-hidden"
         >
           {children}
         </main>

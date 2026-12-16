@@ -77,16 +77,33 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export function Sidebar() {
+export function Sidebar({
+  mobileOpen = false,
+  onCloseMobile,
+}: {
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+}) {
   const pathname = usePathname();
   const { isSidebarCollapsed, toggleSidebar, setCommandPaletteOpen } = useWorkspaceStore();
 
   const sidebarWidth = isSidebarCollapsed ? 'w-[64px]' : 'w-[224px]';
 
   return (
-    <aside
-      className={`${sidebarWidth} h-[calc(100vh-80px)] my-3 ml-4 bg-white border border-border rounded-lg shadow-sm flex flex-col shrink-0 z-10 transition-all duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden`}
-    >
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 bg-neutral-950/50 backdrop-blur-[1px] z-[1100] lg:hidden"
+          onClick={onCloseMobile}
+        />
+      )}
+      <aside
+        className={`${
+          mobileOpen
+            ? 'fixed inset-y-0 left-0 w-[260px] flex z-[1101] rounded-none m-0 h-screen'
+            : `hidden lg:flex ${sidebarWidth} h-[calc(100vh-80px)] my-3 ml-4 rounded-lg z-10`
+        } bg-white border border-border shadow-sm flex-col shrink-0 transition-all duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden`}
+      >
       {/* Sidebar Header & Toggle */}
       <div
         className={`p-3 pb-2 flex items-center ${
@@ -176,7 +193,8 @@ export function Sidebar() {
           )}
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 
