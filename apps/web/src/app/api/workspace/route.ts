@@ -250,7 +250,7 @@ export async function POST(req: Request) {
       const passwordHash = hashPassword(password);
 
       const created = await prisma.$transaction(
-        async (tx) => {
+        async (tx: any) => {
           const user = await tx.user.create({
             data: {
               email,
