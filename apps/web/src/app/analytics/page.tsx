@@ -188,6 +188,16 @@ export default function AnalyticsPage() {
               {livePosts.length > 0 ? `${selectedPlatform.toUpperCase()} Live` : 'Baseline Ready'}
             </span>
           </div>
+          <div className="flex items-center gap-4 text-[11px] font-semibold text-slate-600">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-700 inline-block" />
+              Views / Impressions
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+              Interactions (Likes + Comments + Shares)
+            </span>
+          </div>
           <DualBezierTrendChart
             series1={
               livePosts.length > 0

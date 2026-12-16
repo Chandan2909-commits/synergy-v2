@@ -83,19 +83,29 @@ export function DualBezierTrendChart({
           </linearGradient>
         </defs>
 
-        {/* Horizontal grid lines */}
+        {/* Horizontal grid lines + Y-axis labels */}
         {[0.25, 0.5, 0.75, 1].map((pct, i) => {
           const y = height - paddingY - maxVal * pct * scaleY;
+          const val = Math.round(maxVal * pct);
           return (
-            <line
-              key={i}
-              x1={paddingX}
-              y1={y}
-              x2={width - paddingX}
-              y2={y}
-              stroke="#f1f5f9"
-              strokeDasharray="4 4"
-            />
+            <g key={i}>
+              <line
+                x1={paddingX}
+                y1={y}
+                x2={width - paddingX}
+                y2={y}
+                stroke="#f1f5f9"
+                strokeDasharray="4 4"
+              />
+              <text
+                x={paddingX - 6}
+                y={y + 3}
+                textAnchor="end"
+                className="fill-slate-400 text-[9px] font-medium"
+              >
+                {val}
+              </text>
+            </g>
           );
         })}
 
@@ -121,16 +131,27 @@ export function DualBezierTrendChart({
 
             {/* Points on Line 1 */}
             {points1.map((p, idx) => (
-              <circle
-                key={`p1-${idx}`}
-                cx={p.x}
-                cy={p.y}
-                r="4"
-                fill="#ffffff"
-                stroke="#1d4ed8"
-                strokeWidth="2"
-                className="transition-all hover:scale-125 cursor-pointer"
-              />
+              <g key={`p1-${idx}`}>
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r="4"
+                  fill="#ffffff"
+                  stroke="#1d4ed8"
+                  strokeWidth="2"
+                  className="transition-all hover:scale-125 cursor-pointer"
+                />
+                {series1[idx] > 0 && (
+                  <text
+                    x={p.x}
+                    y={p.y - 8}
+                    textAnchor="middle"
+                    className="fill-blue-700 text-[9px] font-bold"
+                  >
+                    {series1[idx]}
+                  </text>
+                )}
+              </g>
             ))}
 
             {/* Points on Line 2 */}
