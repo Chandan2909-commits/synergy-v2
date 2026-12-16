@@ -19,7 +19,7 @@ export function SignatureHeroCard({
   secondaryAction,
 }: SignatureHeroCardProps) {
   return (
-    <div className="panel-hero-card flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="panel-hero-card flex-col items-start md:flex-row md:items-center md:justify-between gap-4">
       <div className="relative z-10 max-w-[740px]">
         <div className="panel-hero-tag">
           <Sparkles className="w-3 h-3 text-blue-300" />
@@ -30,7 +30,7 @@ export function SignatureHeroCard({
       </div>
 
       {(primaryAction || secondaryAction) && (
-        <div className="panel-hero-actions relative z-10 flex flex-wrap items-center gap-2.5">
+        <div className="panel-hero-actions relative z-10 flex flex-wrap items-center justify-start gap-2.5 w-full md:w-auto">
           {secondaryAction}
           {primaryAction}
         </div>
