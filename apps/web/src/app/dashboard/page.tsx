@@ -130,12 +130,6 @@ export default function DashboardPage() {
         tagBadge={`${business?.name || 'CrossTech'} • Marketing Operations`}
         title="Autonomous Marketing Command Center"
         description={`Real-time operations, scheduled publishing queue, and AI agent coordination for ${business?.name || 'CrossTech'}. AI Workforce is ready for configuration and tasks.`}
-        primaryAction={
-          <Link href="/content-studio" className="btn-hero-primary">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Generate Content</span>
-          </Link>
-        }
       />
 
       {/* 4-Column KPI Grid */}
