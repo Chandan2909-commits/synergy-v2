@@ -66,18 +66,12 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav?: () => void }) {
           </button>
         )}
         {/* Brand Mark */}
-        <Link href="/dashboard" className="flex items-center gap-2.5 text-decoration-none group pr-1">
-          <div className="w-7 h-7 rounded-sm bg-neutral-900 flex items-center justify-center shadow-sm shrink-0">
-            <Layers className="w-4 h-4 text-white" />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-heading font-extrabold text-[1.0625rem] text-neutral-900 tracking-[-0.03em] leading-tight">
-              Synergy<span className="text-accent font-extrabold ml-0.5">OS</span>
-            </span>
-            <span className="text-[9px] uppercase tracking-wider font-semibold text-neutral-400 -mt-0.5">
-              {currentOrganization?.name || 'Workspace'}
-            </span>
-          </div>
+        <Link href="/dashboard" className="flex items-center text-decoration-none group pr-1">
+          <img
+            src="/uplySynergy.png"
+            alt="Synergy"
+            className="h-8 w-auto object-contain"
+          />
         </Link>
 
         {/* Hairline Divider */}

@@ -110,13 +110,12 @@ function LoginContent() {
       <div className="w-full lg:w-1/2 min-h-[520px] lg:min-h-screen p-8 sm:p-12 lg:p-20 flex flex-col justify-center">
         <div className="w-full max-w-md mx-auto">
             {/* Logo / Brand Header */}
-            <div className="flex items-center gap-2 mb-8">
-              <div className="w-8 h-8 rounded-lg bg-neutral-900 flex items-center justify-center text-white font-bold text-sm shadow-sm">
-                S
-              </div>
-              <span className="font-heading font-extrabold text-lg text-neutral-900 tracking-tight">
-                Synergy<span className="text-blue-600 ml-0.5">OS</span>
-              </span>
+            <div className="mb-8">
+              <img
+                src="/uplySynergy.png"
+                alt="Synergy"
+                className="h-9 w-auto object-contain"
+              />
             </div>
 
             {/* LOGIN MODE */}
@@ -384,8 +383,8 @@ function LoginContent() {
       <div className="w-full lg:w-1/2 lg:min-h-screen bg-white lg:border-l border-slate-100 flex items-center justify-center p-8 lg:p-16 select-none">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/images/auth-illustration.jpg"
-          alt="Synergy OS Authentication"
+          src="/auth-hero.jpg"
+          alt="Synergy Authentication"
           className="w-full max-w-[520px] h-auto object-contain"
         />
       </div>
